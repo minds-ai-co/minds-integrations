@@ -1,13 +1,13 @@
 # Minds integrations
 
-Plan and run reviewable synthetic market research inside the tools where your
-team already works. Minds turns product copy, creative, specifications, and
+Simulate your audience inside the tools where your team already works, and
+test every campaign, price and launch before it ships. Minds turns product copy, creative, specifications, and
 audience questions into structured research with reusable synthetic Panels.
 
 ## Short description
 
-Test concepts, copy, creative, and product decisions with reviewable synthetic
-market research.
+Test concepts, copy, creative, and product decisions with reviewable audience
+simulation.
 
 ## Support
 
