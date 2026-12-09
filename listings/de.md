@@ -1,14 +1,15 @@
 # Minds Integrationen
 
-Planen und führen Sie nachvollziehbare synthetische Marktforschung direkt in
-den Werkzeugen durch, die Ihr Team bereits verwendet. Minds verwandelt
+Simulieren Sie Ihre Zielgruppe direkt in den Werkzeugen, die Ihr Team bereits
+verwendet, und testen Sie jede Kampagne, jeden Preis und jeden Launch, bevor er
+live geht. Minds verwandelt
 Produkttexte, Designs, Spezifikationen und Zielgruppenfragen in strukturierte
 Studien mit wiederverwendbaren synthetischen Panels.
 
 ## Kurzbeschreibung
 
 Testen Sie Konzepte, Texte, Designs und Produktentscheidungen mit
-nachvollziehbarer synthetischer Marktforschung.
+nachvollziehbarer Zielgruppensimulation.
 
 ## Support
 
