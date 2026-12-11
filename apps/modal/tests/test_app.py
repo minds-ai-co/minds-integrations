@@ -1,5 +1,6 @@
 """Checks the Modal app definition with the real Modal SDK, without contacting Modal."""
 
+import os
 import unittest
 from unittest import mock
 
@@ -7,7 +8,9 @@ import minds_preference
 
 try:
     import audience_preference as modal_app
-except ImportError:  # pragma: no cover - the CI job installs modal
+except ImportError:  # pragma: no cover - the CI job installs modal and sets MINDS_REQUIRE_SDK
+    if os.environ.get("MINDS_REQUIRE_SDK"):
+        raise
     modal_app = None
 
 RESULT = {
@@ -55,6 +58,13 @@ class ModalAppTests(unittest.TestCase):
         self.assertEqual(kwargs["source"], "Modal")
         self.assertEqual(kwargs["request_id"], "r")
         self.assertTrue(kwargs["reasons"])
+        self.assertIn("host_seed", kwargs)
+
+    def test_timeout_beyond_the_function_limit_is_refused(self):
+        with mock.patch.object(minds_preference, "run_preference") as run:
+            with self.assertRaises(minds_preference.MindsError):
+                modal_app.rank_alternatives.local(["a", "b"], "q", ["a"], timeout_seconds=5000)
+        run.assert_not_called()
 
     def test_local_entrypoint_prints_ranking_and_keeps_a_retry_id(self):
         calls = []

@@ -46,9 +46,10 @@ minds_secret = modal.Secret.from_name("minds-api-key", required_keys=["MINDS_API
 # bucket), or a text. The question should not restate the options: Minds answers it as a choice
 # between the labels.
 
-# A request ID makes retries safe. The same ID with the same inputs never creates a second Study
-# or asks twice; the same ID with other inputs is refused. If you leave it out, one is generated
-# and returned, also on errors (`error.request_id`).
+# A request ID makes retries safe. The same ID with the same inputs within 6 hours never creates a
+# second Study or asks twice; the same ID with other inputs is refused. If you leave it out, one is
+# derived from the Modal input ID and returned in the result; error messages name it too
+# ("Request ID: ..."), so you can retry even if the error type cannot be unpickled on your side.
 
 # Modal retries are left off on purpose: the function already retries transient Minds errors
 # with the same request ID, and a blind platform retry with a new ID would ask again.
@@ -64,8 +65,11 @@ def rank_alternatives(
     include_reasons: bool = True,
     timeout_seconds: int = 900,
 ) -> dict:
-    from minds_preference import run_preference
+    from minds_preference import MindsError, run_preference
 
+    if not 60 <= timeout_seconds <= 1800:
+        raise MindsError("timeout_seconds must be 60-1800 (the function itself stops at 1900 s).")
+    # Without a caller request ID, the Modal input ID keeps a rescheduled input on the same Study.
     return run_preference(
         alternatives,
         question,
@@ -75,6 +79,7 @@ def rank_alternatives(
         timeout_seconds=timeout_seconds,
         reasons=include_reasons,
         source="Modal",
+        host_seed=modal.current_input_id(),
     )
 
 

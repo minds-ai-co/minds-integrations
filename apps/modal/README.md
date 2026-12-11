@@ -40,12 +40,14 @@ result = rank.remote(
     [{"url": image_url_a, "label": "A"}, {"url": image_url_b, "label": "B"}],
     "Which image would make you stop scrolling?",
     ["<minds-audience-id>"],
-    request_id=my_request_uuid,  # optional: retry with the same ID never runs twice
+    request_id=my_request_uuid,  # recommended: retrying the same ID within 6 hours never runs twice
 )
 ```
 
-Errors raise `minds_preference.MindsError` with `status`, `code`, `retryable` and `request_id`;
-retry a `retryable` error with that `request_id`. Modal retries stay off, because the function
+Errors raise `minds_preference.MindsError` with `status`, `code`, `retryable` and `request_id`,
+and the message always ends with `Request ID: ...`. If your caller does not have
+`minds_preference` installed, Modal cannot rebuild the error type, so pass your own `request_id`
+(or read it from the message) and retry with it. Modal retries stay off, because the function
 already retries transient Minds errors with the same request ID.
 
 ## Develop
