@@ -56,6 +56,7 @@ class PublicServerTests(unittest.TestCase):
         self.assertEqual(response.json(), RESULT)
         self.assertEqual(run.call_args.kwargs["api_key"], KEY)
         self.assertEqual(run.call_args.kwargs["source"], "Modal")
+        self.assertIn("X-Minds-Api-Key", run.call_args.kwargs["key_hint"])
         self.assertNotIn(KEY, response.text)
 
     def test_body_key_and_bad_timeouts_are_refused(self):
@@ -65,6 +66,12 @@ class PublicServerTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 400)
                 self.assertNotIn(KEY, response.text)
         run.assert_not_called()
+
+    def test_a_body_that_is_not_an_object_is_refused_without_echoing_it(self):
+        for body in (KEY, [KEY]):
+            response = self.client.post("/", json=body, headers={"X-Minds-Api-Key": KEY})
+            self.assertEqual(response.status_code, 422)
+            self.assertNotIn(KEY, response.text)
 
     def test_minds_errors_map_to_http_with_the_request_id(self):
         error = minds_preference.MindsError("busy. Request ID: rid.", status=429, retryable=True)

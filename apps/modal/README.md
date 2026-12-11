@@ -62,7 +62,7 @@ PYTHONPATH=packages/minds-preference-python modal deploy apps/modal/public_serve
 
 - It has **no Modal Secret**, so it cannot use the deployer's Minds key. Every request must send the
   caller's own key in the `X-Minds-Api-Key` header; without it the answer is 401 and Minds is
-  never called. A key in the JSON body is refused (400).
+  never called. A key in the JSON body is refused (400) and validation errors never echo the body.
 - It runs as a Modal Server with a public URL (`unauthenticated=True`). Modal proxies Server
   requests directly to the container and does not store their payloads; web-function inputs are
   kept up to 7 days, which is why this is not a `fastapi_endpoint`

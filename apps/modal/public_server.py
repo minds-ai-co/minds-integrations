@@ -49,15 +49,27 @@ def create_api():
     """The HTTP API. Same input and output as the fal app; the key only in the header."""
     import minds_preference
     from fastapi import Body, FastAPI, Request
+    from fastapi.exceptions import RequestValidationError
     from fastapi.responses import JSONResponse
     from minds_preference import MindsError
-    from minds_preference.keys import caller_key, error_detail, http_status
+    from minds_preference.keys import (
+        CALLER_KEY_HINT,
+        caller_key,
+        error_detail,
+        http_status,
+        validation_errors,
+    )
 
     api = FastAPI(title="Minds audience preference", docs_url=None, redoc_url=None, openapi_url=None)
 
     @api.get("/health")
     def health():
         return {"ok": True}
+
+    @api.exception_handler(RequestValidationError)
+    async def without_input(request, exc: RequestValidationError):
+        # FastAPI's default handler echoes the submitted body; a key sent there must not come back.
+        return JSONResponse({"detail": validation_errors(exc.errors())}, status_code=422)
 
     @api.post("/")
     def rank(request: Request, payload: Annotated[dict, Body()]):
@@ -80,6 +92,7 @@ def create_api():
                 reasons=payload.get("include_reasons", True) is not False,
                 source="Modal",
                 api_key=key,
+                key_hint=CALLER_KEY_HINT,
             )
         except MindsError as error:
             return JSONResponse({"detail": error_detail(error)}, status_code=http_status(error))
