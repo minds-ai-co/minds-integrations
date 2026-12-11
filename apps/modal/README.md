@@ -50,9 +50,39 @@ and the message always ends with `Request ID: ...`. If your caller does not have
 (or read it from the message) and retry with it. Modal retries stay off, because the function
 already retries transient Minds errors with the same request ID.
 
-## Develop
+## Public mode: one deployment for many callers
+
+`audience_preference.py` uses the deployer's own key (from the `minds-api-key` Secret), so deploy it
+only for your own use. For one deployment that other people call, deploy
+[`public_server.py`](public_server.py) instead:
 
 ```bash
-pip install modal ruff
+PYTHONPATH=packages/minds-preference-python modal deploy apps/modal/public_server.py
+```
+
+- It has **no Modal Secret**, so it cannot use the deployer's Minds key. Every request must send the
+  caller's own key in the `X-Minds-Api-Key` header; without it the answer is 401 and Minds is
+  never called. A key in the JSON body is refused (400).
+- It runs as a Modal Server with a public URL (`unauthenticated=True`). Modal proxies Server
+  requests directly to the container and does not store their payloads; web-function inputs are
+  kept up to 7 days, which is why this is not a `fastapi_endpoint`
+  ([Modal security](https://modal.com/docs/guide/security)). The uvicorn access log is off and our
+  code never logs or returns the key.
+- Same JSON input and output as the fal app; pass a `request_id` to retry safely.
+
+```bash
+curl -X POST "https://<workspace>--minds-audience-preference-public-publicpreferenceserver.modal.run/" \
+  -H "X-Minds-Api-Key: $MINDS_API_KEY" -H "Content-Type: application/json" \
+  -d '{"alternatives": ["https://.../a.png", "https://.../b.png"],
+       "question": "Which one would make you stop scrolling?",
+       "audience_ids": ["<minds-audience-id>"], "request_id": "<uuid>"}'
+```
+
+`modal deploy` prints the exact URL.
+
+
+
+```bash
+pip install modal fastapi uvicorn httpx ruff
 PYTHONPATH=packages/minds-preference-python:apps/modal python -m unittest discover -s apps/modal/tests
 ```
