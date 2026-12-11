@@ -28,9 +28,35 @@ plan; fal only bills the CPU time of the forwarding machine.
 
    `local_python_modules` bundles the shared `minds_preference` package with the app.
 
+## Public mode: one deployment for many callers
+
+Use this when Minds (or anyone) deploys one app that other people call, for example a fal
+marketplace listing. Every call must carry **the caller's own** Minds key in the
+`X-Minds-Api-Key` request header; the deployer's `MINDS_API_KEY` secret is never read, even if it
+exists in the fal account. A call without the header gets HTTP 401.
+
+```bash
+PYTHONPATH=packages/minds-preference-python fal deploy apps/fal/app.py::MindsAudiencePreferencePublic --auth public
+```
+
+(`--auth public` lets other fal users call the app with their own fal key; `fal deploy --help`
+lists `private` and `public`. Who pays fal for the forwarding CPU time is a fal account setting, not
+part of this code.) Setting the environment variable `MINDS_REQUIRE_CALLER_KEY=1` turns the
+private class into public mode as well.
+
+Why a header: fal keeps request **bodies** (JSON inputs and outputs) for 90 days in the app owner's
+request history; its docs list no such storage for headers. Unknown body fields are refused, so a
+key put into the JSON body fails instead of being stored silently. Our code never logs or returns
+the key. Callers can also send `X-Fal-Store-IO: 0` to keep their alternatives and results out of
+that history.
+
 ## Call it
 
+
+
 ```python
+import os
+
 import fal_client
 
 result = fal_client.subscribe(
@@ -43,6 +69,8 @@ result = fal_client.subscribe(
         "question": "Which image would make you stop scrolling?",
         "audience_ids": ["<minds-audience-id>"],
     },
+    # Required in public mode; in private mode it overrides the deployer's secret.
+    headers={"X-Minds-Api-Key": os.environ["MINDS_API_KEY"]},
 )
 ```
 
@@ -76,7 +104,7 @@ measured ad performance.
 | HTTP | When | What to do |
 | --- | --- | --- |
 | 400 | Invalid alternatives, unreadable attachment (`code`), Audience not found or unable to answer, incomplete answers | Fix the input or review the Audience in Minds |
-| 401 | The `MINDS_API_KEY` secret is missing or invalid | Set the secret |
+| 401 | No valid Minds key: missing `X-Minds-Api-Key` header (public mode) or missing/invalid `MINDS_API_KEY` secret | Send your key in the header, or set the secret |
 | 402 / 403 | Plan limits or no access to an Audience | Check the Minds account |
 | 503 | Minds busy or the stream was interrupted | Retry with `detail.requestId` |
 

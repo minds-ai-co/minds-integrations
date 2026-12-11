@@ -2,12 +2,14 @@
 
     pip install fal-client
     export FAL_KEY=...                        # your fal key
-    export MINDS_FAL_APP=<fal-username>/minds-audience-preference   # your deployed app
+    export MINDS_FAL_APP=<fal-username>/minds-audience-preference   # the deployed app
+    export MINDS_API_KEY=...                  # your own Minds key, sent as X-Minds-Api-Key
     python apps/fal/examples/rank_flux_outputs.py <minds-audience-id> [<audience-id> ...]
 
-Minds usage counts against the Minds plan of the API key stored in your fal secrets.
+Minds usage counts against the Minds plan of the key you send (required by a public deployment).
 """
 
+import os
 import sys
 import uuid
 
@@ -36,6 +38,7 @@ def main(audience_ids: list[str], app_id: str) -> dict:
             "context": "A new reusable bottle brand is choosing its first social ad.",
             "request_id": request_id,
         },
+        headers={"X-Minds-Api-Key": os.environ["MINDS_API_KEY"]},
         with_logs=True,
     )
     for audience in result["audiences"]:
@@ -50,8 +53,6 @@ def main(audience_ids: list[str], app_id: str) -> dict:
 
 
 if __name__ == "__main__":
-    import os
-
     if len(sys.argv) < 2 or not os.environ.get("MINDS_FAL_APP"):
         sys.exit(__doc__)
     main(sys.argv[1:], os.environ["MINDS_FAL_APP"])
