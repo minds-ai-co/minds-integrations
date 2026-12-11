@@ -1,0 +1,6 @@
+# Minds audience preference: CPU only, no weights. Build with ./push.sh (it bundles the shared core).
+build:
+  gpu: false
+  python_version: "3.12"
+  python_requirements: requirements.txt
+predict: "predict.py:Predictor"
