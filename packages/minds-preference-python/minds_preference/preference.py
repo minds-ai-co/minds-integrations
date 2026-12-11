@@ -52,8 +52,13 @@ def rank(output: dict, labels: list[str], ids: list[str], replies: list[dict] | 
     coverage = output.get("responseCoverage")
     if isinstance(coverage, dict) and coverage.get("status") not in (None, "complete"):
         raise MindsError(
-            f"Only {coverage.get('received')} of {coverage.get('expected')} Minds answered; "
-            "no winners were selected. Open the Study in Minds."
+            "Not every Mind answered"
+            + (
+                f" ({coverage['received']} of {coverage['expected']})"
+                if "received" in coverage and "expected" in coverage
+                else ""
+            )
+            + "; no winners were selected. Open the Study in Minds."
         )
     audiences = output.get("audiences")
     if not isinstance(audiences, list) or not audiences:

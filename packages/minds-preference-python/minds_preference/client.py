@@ -21,7 +21,8 @@ GUIDANCE = {
     402: "Review this account's plan and allowances in Minds.",
     403: "Check access to the Audiences and the account's plan allowances in Minds.",
     404: "The Study or an Audience was not found for this API key.",
-    409: "No Mind in these Audiences can answer this. Review the Audiences in Minds.",
+    409: "Minds could not run this question as asked (for example no Mind can answer, or it was "
+    "cancelled). Open the Study in Minds before retrying.",
     413: "An attachment exceeds the Minds size limit.",
     422: "Minds could not read an attachment. Use a public HTTPS image or video URL.",
     429: "Minds is busy. Retry the same request ID later.",
