@@ -263,9 +263,10 @@ def run_preference(
     source: str = "API",
     api_key: str | None = None,
     host_seed: str | None = None,
+    key_hint: str | None = None,
 ) -> dict:
-    """Convenience entry point used by the fal and Modal adapters."""
-    client = MindsClient(api_key)
+    """Convenience entry point used by the fal, Modal and Replicate adapters."""
+    client = MindsClient(api_key, key_hint=key_hint)
     return Preference(client, source=source).run(
         alternatives,
         question,

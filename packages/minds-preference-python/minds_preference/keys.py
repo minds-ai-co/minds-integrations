@@ -18,7 +18,9 @@ MAX_KEY_LENGTH = 512
 
 
 def public_mode(force: bool = False) -> bool:
-    return force or os.environ.get("MINDS_REQUIRE_CALLER_KEY", "").strip() == "1"
+    """Fails closed: any value except empty, 0, false, no or off turns public mode on."""
+    value = os.environ.get("MINDS_REQUIRE_CALLER_KEY", "").strip().lower()
+    return force or value not in ("", "0", "false", "no", "off")
 
 
 def caller_key(headers, *, public: bool) -> str | None:
@@ -40,6 +42,21 @@ def caller_key(headers, *, public: bool) -> str | None:
             status=401,
         )
     return None
+
+
+CALLER_KEY_HINT = f"the {CALLER_KEY_HEADER} header"
+
+
+def validation_errors(errors) -> list[dict]:
+    """Request validation errors without the submitted values, so a key in a body is never echoed."""
+    return [
+        {
+            "loc": [str(part) for part in error.get("loc", ())],
+            "msg": error.get("msg"),
+            "type": error.get("type"),
+        }
+        for error in errors
+    ]
 
 
 def http_status(error: MindsError) -> int:

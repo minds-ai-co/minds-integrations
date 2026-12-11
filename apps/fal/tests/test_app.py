@@ -143,7 +143,15 @@ class PublicModeTests(unittest.TestCase):
                 "/", json={**BODY, "minds_api_key": self.KEY}, headers={"X-Minds-Api-Key": self.KEY}
             )
         self.assertEqual(response.status_code, 422)
+        self.assertNotIn(self.KEY, response.text)
         run.assert_not_called()
+
+    def test_public_class_has_its_own_name_public_auth_and_no_secrets(self):
+        cls = fal_app.MindsAudiencePreferencePublic
+        self.assertNotEqual(cls.app_name, fal_app.MindsAudiencePreference.app_name)
+        self.assertEqual(cls.app_auth, "public")
+        self.assertEqual(cls.secrets, [])
+        self.assertEqual(cls.host_kwargs.get("secrets"), [])
 
     def test_private_app_uses_the_secret_unless_the_caller_sends_a_key(self):
         client = self.client(fal_app.MindsAudiencePreference)
@@ -157,6 +165,11 @@ class PublicModeTests(unittest.TestCase):
         client = self.client(fal_app.MindsAudiencePreference)
         with (
             mock.patch.dict(os.environ, {"MINDS_REQUIRE_CALLER_KEY": "1"}),
+            mock.patch.object(minds_preference, "run_preference") as run,
+        ):
+            self.assertEqual(client.post("/", json=BODY).status_code, 401)
+        with (
+            mock.patch.dict(os.environ, {"MINDS_REQUIRE_CALLER_KEY": "true"}),
             mock.patch.object(minds_preference, "run_preference") as run,
         ):
             self.assertEqual(client.post("/", json=BODY).status_code, 401)

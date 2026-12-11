@@ -59,8 +59,10 @@ def safe_code(data) -> str:
     return ""
 
 
-def http_error(status: int, code: str = "") -> MindsError:
+def http_error(status: int, code: str = "", *, key_hint: str | None = None) -> MindsError:
     guidance = GUIDANCE.get(status, "Open the saved Study in Minds, then retry the same request ID.")
+    if status == 401 and key_hint:
+        guidance = f"Check the Minds API key in {key_hint} (Minds, Settings, API Keys)."
     suffix = f" ({code})" if code else ""
     return MindsError(
         f"Minds returned HTTP {status}{suffix}. {guidance}",
@@ -76,12 +78,15 @@ class MindsClient:
     ``origin`` exists only for Minds' own staging measurements; host adapters never pass it.
     """
 
-    def __init__(self, api_key: str | None = None, *, session=None, origin: str = ORIGIN):
+    def __init__(
+        self, api_key: str | None = None, *, session=None, origin: str = ORIGIN, key_hint: str | None = None
+    ):
         key = api_key if api_key is not None else os.environ.get("MINDS_API_KEY", "")
         if not key or key != key.strip() or any(ch in key for ch in "\r\n"):
             raise MindsError("Set the MINDS_API_KEY secret to a Minds API key before calling Minds.")
         self._key = key
         self._origin = origin
+        self._key_hint = key_hint
         self._session = session or requests.Session()
 
     def _url(self, path: str) -> str:
@@ -115,14 +120,15 @@ class MindsClient:
                 retryable=True,
             ) from None
 
-    @staticmethod
-    def _error(response) -> MindsError:
+    def _error(self, response) -> MindsError:
         try:
             payload = response.json()
         except ValueError:
             payload = {}
         data = payload.get("data") if isinstance(payload, dict) else None
-        return http_error(response.status_code, safe_code(data) or safe_code(payload))
+        return http_error(
+            response.status_code, safe_code(data) or safe_code(payload), key_hint=self._key_hint
+        )
 
     def data(self, method: str, path: str, *, body=None, key: str | None = None) -> dict:
         response = self._send(method, path, body=body, key=key, accept="application/json", stream=False)

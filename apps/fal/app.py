@@ -125,7 +125,7 @@ def score(
     run=None,
 ) -> PreferenceOutput:
     from minds_preference import MindsError, run_preference
-    from minds_preference.keys import caller_key, public_mode
+    from minds_preference.keys import CALLER_KEY_HINT, caller_key, public_mode
 
     run = run or run_preference
     try:
@@ -141,6 +141,7 @@ def score(
             reasons=payload.include_reasons,
             source="fal",
             host_seed=host_seed,
+            key_hint=CALLER_KEY_HINT if key else None,
             # Public mode always passes the caller's key, so the deployer's secret is never read.
             api_key=key,
         )
@@ -178,5 +179,25 @@ class MindsAudiencePreferencePublic(MindsAudiencePreference):
     The deployer's MINDS_API_KEY secret is never read, even if it exists in the fal account.
     """
 
-    app_name = "minds-audience-preference"
+    # Its own name, so deploying the private class never replaces this endpoint; public by default
+    # and no fal account secrets injected, so the deployer's MINDS_API_KEY is not even present.
+    app_name = "minds-audience-preference-public"
+    app_auth = "public"
+    secrets = []
     public = True
+
+    def _add_extra_routes(self, app):
+        super()._add_extra_routes(app)
+        from fastapi.exceptions import RequestValidationError
+        from fastapi.responses import JSONResponse
+        from minds_preference.keys import validation_errors
+
+        async def without_input(request, exc: RequestValidationError):
+            # fal's default handler echoes submitted values; a key pasted into the body would come back.
+            return JSONResponse(
+                {"detail": validation_errors(exc.errors())},
+                422,
+                headers={"x-fal-billable-units": "0"},
+            )
+
+        app.add_exception_handler(RequestValidationError, without_input)

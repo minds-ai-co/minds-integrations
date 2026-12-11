@@ -2,7 +2,7 @@ import unittest
 from unittest import mock
 
 from minds_preference.client import MindsError
-from minds_preference.keys import caller_key, error_detail, http_status, public_mode
+from minds_preference.keys import caller_key, error_detail, http_status, public_mode, validation_errors
 
 KEY = "caller-key-not-a-secret"
 
@@ -30,9 +30,26 @@ class CallerKeyTests(unittest.TestCase):
     def test_environment_flag_turns_on_public_mode(self):
         with mock.patch.dict("os.environ", {"MINDS_REQUIRE_CALLER_KEY": "1"}):
             self.assertTrue(public_mode())
-        with mock.patch.dict("os.environ", {"MINDS_REQUIRE_CALLER_KEY": ""}):
-            self.assertFalse(public_mode())
-            self.assertTrue(public_mode(True))
+        for value in ("true", "yes", "on", "anything"):
+            with mock.patch.dict("os.environ", {"MINDS_REQUIRE_CALLER_KEY": value}):
+                self.assertTrue(public_mode(), value)
+        for value in ("", "0", "false", "No", " off "):
+            with mock.patch.dict("os.environ", {"MINDS_REQUIRE_CALLER_KEY": value}):
+                self.assertFalse(public_mode(), value)
+        self.assertTrue(public_mode(True))
+
+    def test_validation_errors_drop_submitted_values(self):
+        errors = [
+            {"loc": ("body", "minds_api_key"), "msg": "Extra inputs", "type": "extra_forbidden", "input": KEY}
+        ]
+        self.assertNotIn(KEY, str(validation_errors(errors)))
+        self.assertEqual(validation_errors(errors)[0]["loc"], ["body", "minds_api_key"])
+
+    def test_401_from_minds_names_the_header_for_callers(self):
+        from minds_preference.client import http_error
+
+        self.assertIn("X-Minds-Api-Key", str(http_error(401, key_hint="the X-Minds-Api-Key header")))
+        self.assertIn("MINDS_API_KEY", str(http_error(401)))
 
     def test_error_detail_carries_no_key(self):
         error = MindsError("Minds returned HTTP 401.", status=401)

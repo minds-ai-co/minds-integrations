@@ -39,16 +39,20 @@ exists in the fal account. A call without the header gets HTTP 401.
 PYTHONPATH=packages/minds-preference-python fal deploy apps/fal/app.py::MindsAudiencePreferencePublic --auth public
 ```
 
-(`--auth public` lets other fal users call the app with their own fal key; `fal deploy --help`
-lists `private` and `public`. Who pays fal for the forwarding CPU time is a fal account setting, not
-part of this code.) Setting the environment variable `MINDS_REQUIRE_CALLER_KEY=1` turns the
-private class into public mode as well.
+The public class is its own fal app (`minds-audience-preference-public`), so deploying the private
+class in the same fal account never replaces it. It is public by default (`app_auth = "public"`;
+`--auth public` only makes that explicit) and asks fal to inject **no** account secrets
+(`secrets = []`), so the deployer's `MINDS_API_KEY` is not even in its environment. Setting
+`MINDS_REQUIRE_CALLER_KEY` to anything except empty, `0`, `false`, `no` or `off` turns the private
+class into the same caller-key-only mode.
 
 Why a header: fal keeps request **bodies** (JSON inputs and outputs) for 90 days in the app owner's
-request history; its docs list no such storage for headers. Unknown body fields are refused, so a
-key put into the JSON body fails instead of being stored silently. Our code never logs or returns
+request history; its docs list no such storage for headers. Unknown body fields are refused and the
+error does not echo submitted values; but a key a caller puts into the body anyway has already reached
+fal's request history, so that caller should revoke it. Our code never logs or returns
 the key. Callers can also send `X-Fal-Store-IO: 0` to keep their alternatives and results out of
-that history.
+that history. Without it, callers' questions, media URLs, Audience IDs and result links are kept
+in the deployer's fal request history; say so in the listing.
 
 ## Call it
 
