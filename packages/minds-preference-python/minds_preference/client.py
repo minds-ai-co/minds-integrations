@@ -21,7 +21,7 @@ GUIDANCE = {
     402: "Review this account's plan and allowances in Minds.",
     403: "Check access to the Audiences and the account's plan allowances in Minds.",
     404: "The Study or an Audience was not found for this API key.",
-    409: "The Audiences cannot answer yet. Review them in Minds, then retry the same request ID.",
+    409: "No Mind in these Audiences can answer this. Review the Audiences in Minds.",
     413: "An attachment exceeds the Minds size limit.",
     422: "Minds could not read an attachment. Use a public HTTPS image or video URL.",
     429: "Minds is busy. Retry the same request ID later.",
@@ -150,16 +150,25 @@ class MindsClient:
                 yield {"type": "receipt", "status": response.status_code, "receipt": payload}
                 return
             data: list[str] = []
+            buffer = b""
             try:
-                for line in response.iter_lines(decode_unicode=True):
-                    if line is None or line.startswith(":"):
-                        continue  # heartbeat comment
-                    if line == "":
-                        if data:
-                            yield _decode("\n".join(data))
-                            data = []
-                    elif line.startswith("data:"):
-                        data.append(line[5:].lstrip(" "))
+                # Split on \n only: answer text may contain U+2028 and similar characters that
+                # str.splitlines() would treat as line breaks inside one JSON event.
+                for chunk in response.iter_content(chunk_size=None):
+                    buffer += chunk
+                    *lines, buffer = buffer.split(b"\n")
+                    for raw in lines:
+                        line = raw.rstrip(b"\r").decode("utf-8", errors="replace")
+                        if line.startswith(":"):
+                            yield {"type": "heartbeat"}
+                        elif line == "":
+                            if data:
+                                yield _decode("\n".join(data))
+                                data = []
+                        elif line.startswith("data:"):
+                            data.append(line[5:].lstrip(" "))
+                if buffer.startswith(b"data:"):
+                    data.append(buffer[5:].decode("utf-8", errors="replace").strip())
                 if data:
                     yield _decode("\n".join(data))
             except requests.RequestException:

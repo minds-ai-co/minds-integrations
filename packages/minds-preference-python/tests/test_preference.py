@@ -189,6 +189,60 @@ class PreferenceTests(unittest.TestCase):
                 client.data("GET", path)
 
 
+class ReviewRegressionTests(unittest.TestCase):
+    def test_line_separator_characters_inside_answers_do_not_split_events(self):
+        events = forecast_events()
+        events[4]["answer"] = "Cleaner\u2028layout\u0085here."
+        session = Session(study(), Response(events=events))
+        result = engine(session).run(IMAGES, "q", [AUDIENCE], request=REQUEST)
+        self.assertEqual(result["audiences"][0]["reasons"][0]["text"], "Cleaner\u2028layout\u0085here.")
+        self.assertEqual(len(session.calls), 2)
+
+    def test_host_call_id_gives_a_stable_request_id_when_the_caller_sends_none(self):
+        first = Session(study(), Response(events=forecast_events()))
+        second = Session(study(), Response(events=forecast_events()))
+        a = engine(first).run(IMAGES, "q", [AUDIENCE], host_seed="fal-req-1")
+        b = engine(second).run(IMAGES, "q", [AUDIENCE], host_seed="fal-req-1")
+        self.assertEqual(a["requestId"], b["requestId"])
+        self.assertEqual(
+            first.calls[1]["json"]["clientRequestId"], second.calls[1]["json"]["clientRequestId"]
+        )
+
+    def test_errors_name_the_request_id_in_their_text(self):
+        session = Session(Response(400, {}))
+        with self.assertRaises(MindsError) as caught:
+            engine(session).run(IMAGES, "q", [AUDIENCE], request=REQUEST)
+        self.assertIn(REQUEST, str(caught.exception))
+        self.assertEqual(caught.exception.request_id, REQUEST)
+
+    def test_partial_coverage_selects_no_winner(self):
+        events = forecast_events()
+        events[3]["outputData"]["responseCoverage"] = {"status": "partial", "expected": 5, "received": 3}
+        session = Session(study(), Response(events=events))
+        with self.assertRaisesRegex(MindsError, "3 of 5"):
+            engine(session).run(IMAGES, "q", [AUDIENCE], request=REQUEST)
+
+    def test_deadline_is_enforced_inside_a_running_stream(self):
+        session = Session(study(), Response(events=[{"type": "start"}] + [{"type": "aggregating"}] * 50))
+        clock = iter(range(0, 10_000, 100))
+        preference = Preference(
+            MindsClient(KEY, session=session), source="t", sleep=lambda _: None, clock=lambda: next(clock)
+        )
+        with self.assertRaisesRegex(MindsError, "still answering"):
+            preference.run(IMAGES, "q", [AUDIENCE], request=REQUEST, timeout_seconds=900)
+
+    def test_cancelled_question_is_not_reported_as_retryable(self):
+        session = Session(study(), Response(events=[{"type": "start"}, {"type": "done", "cancelled": True}]))
+        with self.assertRaises(MindsError) as caught:
+            engine(session).run(IMAGES, "q", [AUDIENCE], request=REQUEST)
+        self.assertFalse(caught.exception.retryable)
+        self.assertEqual(len(session.calls), 2)
+
+    def test_labels_differing_only_in_case_are_refused(self):
+        with self.assertRaises(MindsError):
+            alternatives([{"url": IMAGES[0], "label": "Bold"}, {"url": IMAGES[1], "label": "bold"}])
+
+
 class RankTests(unittest.TestCase):
     LABELS = ["A", "B", "C"]
 

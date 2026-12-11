@@ -1,5 +1,6 @@
 """Exercises the fal app through fal's own FastAPI app. Requires the fal SDK (see README)."""
 
+import os
 import pickle
 import unittest
 from unittest import mock
@@ -11,7 +12,9 @@ try:
     from fastapi.testclient import TestClient
 
     import app as fal_app
-except ImportError:  # pragma: no cover - the CI job installs fal
+except ImportError:  # pragma: no cover - the CI job installs fal and sets MINDS_REQUIRE_SDK
+    if os.environ.get("MINDS_REQUIRE_SDK"):
+        raise
     fal_app = None
 
 RESULT = {
@@ -47,7 +50,10 @@ BODY = {
 @unittest.skipIf(fal_app is None, "fal SDK not installed")
 class FalAppTests(unittest.TestCase):
     def setUp(self):
+        # Entering the client runs fal's lifespan, which sets up the per-request context.
         self.client = TestClient(fal_app.MindsAudiencePreference(_allow_init=True)._build_app())
+        self.client.__enter__()
+        self.addCleanup(self.client.__exit__, None, None, None)
 
     def test_app_is_a_small_cpu_forwarder_with_the_shared_core(self):
         cls = fal_app.MindsAudiencePreference
@@ -67,6 +73,11 @@ class FalAppTests(unittest.TestCase):
         self.assertEqual(kwargs["source"], "fal")
         self.assertTrue(kwargs["reasons"])
         self.assertIsNone(kwargs["request_id"])
+
+    def test_fal_request_id_seeds_the_retry_identity(self):
+        with mock.patch.object(minds_preference, "run_preference", return_value=RESULT) as run:
+            self.client.post("/", json=BODY, headers={"x-fal-request-id": "fal-req-123"})
+        self.assertEqual(run.call_args.kwargs["host_seed"], "fal-req-123")
 
     def test_minds_errors_become_http_errors_with_the_retry_request_id(self):
         cases = (

@@ -39,8 +39,13 @@ def uuid_text(value, what: str = "ID") -> str:
         raise MindsError(f"Use a valid UUID for each {what}.") from None
 
 
-def request_id(value: str | None) -> str:
-    return uuid_text(value, "request ID") if value else str(uuid.uuid4())
+def request_id(value: str | None, host_seed: str | None = None) -> str:
+    """The caller's ID, else one derived from the host's own call ID (stable across host retries)."""
+    if value:
+        return uuid_text(value, "request ID")
+    if host_seed:
+        return str(uuid.uuid5(uuid.NAMESPACE_URL, f"minds-preference:{host_seed}"))
+    return str(uuid.uuid4())
 
 
 def stage_key(request: str, stage: str) -> str:
@@ -110,7 +115,7 @@ def alternatives(values) -> list[dict]:
             raise MindsError("Use public HTTPS media URLs without embedded login details.")
         mime = media_type(url, value.get("mime_type") or value.get("mimeType"))
         result.append({"label": label, "kind": "url", "url": url, "mimeType": mime})
-    labels = [item["label"] for item in result]
+    labels = [item["label"].casefold() for item in result]
     if len(set(labels)) != len(labels):
         raise MindsError("Give every alternative a distinct label.")
     return result

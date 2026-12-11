@@ -1,9 +1,9 @@
 """Rank generated alternatives for Minds Audiences over the existing Study ask API.
 
 One request ID is one Study and one question. Retrying the same request ID with the same inputs
-never creates a second Study or asks twice: the Study is created with an Idempotency-Key and the
-ask carries a clientRequestId, both derived from the request ID. Changed inputs under a reused
-request ID are refused.
+within 6 hours never creates a second Study or asks twice: the Study is created with an
+Idempotency-Key (replayed by Minds for 6 hours) and the ask carries a clientRequestId, both derived
+from the request ID. Changed inputs under a reused request ID are refused in that window.
 """
 
 import math
@@ -49,6 +49,12 @@ def rank(output: dict, labels: list[str], ids: list[str], replies: list[dict] | 
     """Per-Audience ranking from the saved categorical result. No pooling, no invented confidence."""
     if not isinstance(output, dict) or output.get("type") != "categorical" or output.get("ranking"):
         raise MindsError("Minds returned an incompatible result for this preference question.")
+    coverage = output.get("responseCoverage")
+    if isinstance(coverage, dict) and coverage.get("status") not in (None, "complete"):
+        raise MindsError(
+            f"Only {coverage.get('received')} of {coverage.get('expected')} Minds answered; "
+            "no winners were selected. Open the Study in Minds."
+        )
     audiences = output.get("audiences")
     if not isinstance(audiences, list) or not audiences:
         raise MindsError("Minds returned no Audience results.")
@@ -120,13 +126,14 @@ class Preference:
         self.client, self.source = client, source
         self.sleep, self.clock = sleep, clock
 
-    def run(self, *args, request: str | None = None, **kwargs) -> dict:
-        """Run one preference request. Errors carry the request ID to retry with."""
-        request = request_id(request)
+    def run(self, *args, request: str | None = None, host_seed: str | None = None, **kwargs) -> dict:
+        """Run one preference request. Errors carry the request ID to retry with, also in the text."""
+        request = request_id(request, host_seed)
         try:
             return self._run(*args, request=request, **kwargs)
         except MindsError as error:
             error.request_id = request
+            error.args = (f"{error.args[0]} Request ID: {request}.",)
             raise
 
     def _run(
@@ -170,7 +177,7 @@ class Preference:
             "responseMode": "stream",
             "clientRequestId": stage_key(request, "ask"),
         }
-        output, replies = self._retry(deadline, lambda: self._ask(study_id, body, reasons))
+        output, replies = self._retry(deadline, lambda: self._ask(study_id, body, reasons, deadline))
         return {
             "requestId": request,
             "studyId": study_id,
@@ -181,12 +188,19 @@ class Preference:
             "interpretation": INTERPRETATION,
         }
 
-    def _ask(self, study_id: str, body: dict, reasons: bool) -> tuple[dict, list[dict]]:
+    def _ask(self, study_id: str, body: dict, reasons: bool, deadline: float) -> tuple[dict, list[dict]]:
         """Follow the ask stream to the saved result, then optionally to its example replies."""
         output, replies = None, []
         try:
             for event in self.client.events(f"/api/v1/studies/{study_id}/ask", body=body):
                 kind = event.get("type")
+                if self.clock() >= deadline:
+                    if output is not None:
+                        break  # Keep the saved result; skip the remaining replies.
+                    raise MindsError(
+                        "Minds is still answering. Retry the same request ID to collect the result.",
+                        retryable=True,
+                    )
                 if kind == "result":
                     output = event.get("outputData")
                     if not reasons:
@@ -195,6 +209,8 @@ class Preference:
                     if event.get("responseStatus") != "declined":
                         replies.append({key: event.get(key) for key in ("mindId", "audienceId", "answer")})
                 elif kind == "done":
+                    if output is None and event.get("cancelled"):
+                        raise MindsError("The question was cancelled in Minds. Use a new request ID.")
                     break
                 elif kind == "error":
                     if output is not None:
@@ -241,6 +257,7 @@ def run_preference(
     reasons: bool = True,
     source: str = "API",
     api_key: str | None = None,
+    host_seed: str | None = None,
 ) -> dict:
     """Convenience entry point used by the fal and Modal adapters."""
     client = MindsClient(api_key)
@@ -250,6 +267,7 @@ def run_preference(
         audience_ids,
         context=context,
         request=request_id,
+        host_seed=host_seed,
         timeout_seconds=timeout_seconds,
         reasons=reasons,
     )

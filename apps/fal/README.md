@@ -57,8 +57,8 @@ FLUX.1 [schnell] and ranks them for your Audience.
 | `question` | The preference question, without restating the options |
 | `audience_ids` | 1-100 ready Audiences in your Minds account |
 | `context` | Optional brief shown before the alternatives |
-| `request_id` | Optional UUID. Retrying with the same ID and inputs never creates a second Study or asks twice; the same ID with other inputs is refused. Generated when empty and returned in the result and in errors |
-| `include_reasons` | Default `true`: also wait for the example replies with reasons (adds a few seconds) |
+| `request_id` | Optional UUID. Retrying with the same ID and inputs within 6 hours never creates a second Study or asks twice; the same ID with other inputs is refused. When empty it is derived from the fal request ID, so fal's own retries stay on the same Study. Returned in the result and in errors |
+| `include_reasons` | Default `true`: also wait for the example replies with reasons (about 10-15 s more) |
 | `timeout_seconds` | 60-1800, default 900 |
 
 ### Output
@@ -75,7 +75,7 @@ measured ad performance.
 
 | HTTP | When | What to do |
 | --- | --- | --- |
-| 400 | Invalid alternatives, unreadable attachment (`code`), Audience not found | Fix the input |
+| 400 | Invalid alternatives, unreadable attachment (`code`), Audience not found or unable to answer, incomplete answers | Fix the input or review the Audience in Minds |
 | 401 | The `MINDS_API_KEY` secret is missing or invalid | Set the secret |
 | 402 / 403 | Plan limits or no access to an Audience | Check the Minds account |
 | 503 | Minds busy or the stream was interrupted | Retry with `detail.requestId` |

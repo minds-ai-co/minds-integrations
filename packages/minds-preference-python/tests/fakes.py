@@ -28,13 +28,15 @@ class Response:
             raise ValueError("no body")
         return self._body
 
-    def iter_lines(self, decode_unicode=True):
-        yield ": heartbeat"
+    def iter_content(self, chunk_size=None):
+        yield b": heartbeat\n\n"
         for index, event in enumerate(self._events or []):
             if self._broken_after is not None and index >= self._broken_after:
                 raise requests.ConnectionError("https://getminds.ai/?token=secret reset")
-            yield "data: " + json.dumps(event)
-            yield ""
+            frame = ("data: " + json.dumps(event, ensure_ascii=False) + "\n\n").encode()
+            # Split frames across chunks to exercise buffering.
+            yield frame[:7]
+            yield frame[7:]
 
     def close(self):
         self.closed = True

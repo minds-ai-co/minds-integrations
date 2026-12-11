@@ -52,10 +52,14 @@ class PreferenceInput(BaseModel):
     context: str = Field(default="", description="Optional brief shown before the alternatives.")
     request_id: str | None = Field(
         default=None,
-        description="UUID for safe retries. The same ID and inputs never run twice. Generated if empty.",
+        description=(
+            "UUID for safe retries: the same ID and inputs within 6 hours never run twice. "
+            "Derived from the fal request ID if empty."
+        ),
     )
     include_reasons: bool = Field(
-        default=True, description="Wait for example replies with reasons after the ranking is saved."
+        default=True,
+        description="Also wait for example replies with reasons (about 10-15 s after the ranking).",
     )
     timeout_seconds: int = Field(default=900, ge=60, le=1800)
 
@@ -116,7 +120,7 @@ def to_http(error) -> HTTPException:
     )
 
 
-def score(payload: PreferenceInput, *, run=None) -> PreferenceOutput:
+def score(payload: PreferenceInput, *, host_seed: str | None = None, run=None) -> PreferenceOutput:
     from minds_preference import MindsError, run_preference
 
     run = run or run_preference
@@ -130,6 +134,7 @@ def score(payload: PreferenceInput, *, run=None) -> PreferenceOutput:
             timeout_seconds=payload.timeout_seconds,
             reasons=payload.include_reasons,
             source="fal",
+            host_seed=host_seed,
         )
     except MindsError as error:
         raise to_http(error) from None
@@ -147,4 +152,6 @@ class MindsAudiencePreference(fal.App):
 
     @fal.endpoint("/")
     def rank(self, payload: PreferenceInput) -> PreferenceOutput:
-        return score(payload)
+        # Without a caller request ID, the fal request ID keeps platform retries on the same Study.
+        context = self.current_request
+        return score(payload, host_seed=context.request_id if context else None)
