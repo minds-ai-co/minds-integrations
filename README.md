@@ -25,6 +25,7 @@ workflow without creating a second research contract.
 | Slack | Minds research agent in Slack | Production restored and permanent database-pool recovery deployed 1 Nov; health and regression checks pass; live client thread round trip not repeated |
 | ComfyUI | Minds audience simulation in ComfyUI | 0.2.0 active; 0.2.1–0.2.3 flagged; six informational findings investigated and manual review followed up |
 | fal | Rank generated images, videos or texts for Minds Audiences (bring your own Minds key) | Source and tests; not deployed or listed |
+| Modal | Rank generated images, videos or texts for Minds Audiences from a Modal function (bring your own Minds key) | Source, example and tests; not deployed or submitted to modal-examples |
 | Adobe GenStudio | Selected email experience copy review | Development validation extension; Adobe entitlement/deployment and review pending |
 | Atlassian Forge | Review Jira or Confluence content | Architecture gate |
 | HubSpot | Research CRM segments and attach summaries | Pilot gate |
