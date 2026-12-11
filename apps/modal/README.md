@@ -71,14 +71,14 @@ PYTHONPATH=packages/minds-preference-python modal deploy apps/modal/public_serve
 - Same JSON input and output as the fal app; pass a `request_id` to retry safely.
 
 ```bash
-curl -X POST "https://<workspace>--minds-audience-preference-public-publicpreferenceserver.modal.run/" \
+curl -X POST "$URL" \
   -H "X-Minds-Api-Key: $MINDS_API_KEY" -H "Content-Type: application/json" \
   -d '{"alternatives": ["https://.../a.png", "https://.../b.png"],
        "question": "Which one would make you stop scrolling?",
        "audience_ids": ["<minds-audience-id>"], "request_id": "<uuid>"}'
 ```
 
-`modal deploy` prints the exact URL.
+`$URL` is the server URL that `modal deploy` prints.
 
 
 
