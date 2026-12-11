@@ -1,0 +1,14 @@
+[project]
+name = "minds-preference"
+version = "0.1.0"
+description = "Rank generated images, videos or texts for Minds Audiences through the Minds Study API."
+requires-python = ">=3.10"
+license = {text = "MIT"}
+dependencies = ["requests>=2.32.5,<3"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
