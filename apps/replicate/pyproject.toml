@@ -1,0 +1,6 @@
+[tool.ruff]
+extend = "../../packages/minds-preference-python/pyproject.toml"
+
+[tool.ruff.lint.per-file-ignores]
+# Cog declares inputs as Input(...) defaults.
+"predict.py" = ["B008"]
