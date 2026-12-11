@@ -85,6 +85,7 @@ class Predictor(BasePredictor):
                 reasons=include_reasons,
                 source="Replicate",
                 api_key=key,
+                key_hint="the minds_api_key input",
             )
         except MindsError as error:
             # Fail the prediction with the redacted Minds message (it names the request ID to retry
