@@ -93,6 +93,15 @@ class PredictorTests(unittest.TestCase):
             call(minds_api_key=Secret(KEY + "\n"))
         self.assertEqual(run.call_args.kwargs["api_key"], KEY)
 
+    def test_never_falls_back_to_a_deployer_key_in_the_environment(self):
+        with (
+            mock.patch.dict(os.environ, {"MINDS_API_KEY": "deployer-key-not-a-secret"}),
+            mock.patch.object(predict, "run_preference") as run,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "minds_api_key"):
+                call(minds_api_key=None)
+        run.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

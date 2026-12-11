@@ -3,13 +3,26 @@
 A Cog model that ranks generated images, videos or texts for the caller's own Minds Audiences.
 CPU only and no weights: each prediction calls the existing Minds Study API at
 `https://getminds.ai/api/v1` with the caller's own Minds API key, passed as the Secret input
-`minds_api_key` (Replicate redacts Secret inputs from logs and the prediction record). Minds usage
-counts against the caller's Minds plan, like the [n8n node](https://getminds.ai/guide/integration-n8n)
+`minds_api_key`. Minds usage counts against the caller's Minds plan, like the [n8n node](https://getminds.ai/guide/integration-n8n)
 and the [ComfyUI node](https://getminds.ai/guide/integration-comfyui).
 
 Output is the same as the [fal app](../fal/README.md): `requestId`, `studyId`, `reviewUrl`,
 `labels`, `interpretation`, and per Audience `ranking` (`label`, `index`, `votes`, `share`,
 `rank`), `winners` (ties share first place), `reasons` and `confidence` (always `null`).
+
+## Public by design: the caller's key only
+
+One public model serves every caller, and it never has a key of its own: there is no deployer
+secret and no environment fallback, so a prediction without `minds_api_key` fails before Minds is
+called. The key is a Cog `Secret` input, which fits the public case:
+
+- Replicate redacts Secret values "in logs and prediction metadata after being sent to the model",
+  and "API responses never include the secret values"
+  ([Replicate secrets](https://replicate.com/docs/topics/predictions/secrets)).
+- Predictions created through the API, inputs included, are removed after an hour by default; web
+  predictions are kept, with the secret redacted
+  ([data retention](https://replicate.com/docs/topics/predictions/data-retention)).
+- The model code receives the plain key in memory to call Minds. Our code never logs or returns it.
 
 ## Push to Replicate
 
