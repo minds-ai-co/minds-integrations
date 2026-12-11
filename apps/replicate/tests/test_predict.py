@@ -80,11 +80,18 @@ class PredictorTests(unittest.TestCase):
         self.assertNotIn(KEY, str(caught.exception))
         self.assertIn("Request ID: rid", str(caught.exception))
 
-    def test_runs_the_real_core_end_to_end_against_a_fake_minds(self):
+    def test_invalid_input_fails_in_the_real_core_before_any_request(self):
         with mock.patch.object(minds_preference.client.requests, "Session") as session:
             session.return_value.request.side_effect = AssertionError("must not be reached")
             with self.assertRaisesRegex(RuntimeError, "2-20 alternatives"):
                 call(alternatives=["https://x/a.png"])
+
+    def test_missing_key_names_the_replicate_input_and_pasted_newlines_are_trimmed(self):
+        with self.assertRaisesRegex(RuntimeError, "minds_api_key"):
+            call(minds_api_key=Secret(""))
+        with mock.patch.object(predict, "run_preference", return_value=RESULT) as run:
+            call(minds_api_key=Secret(KEY + "\n"))
+        self.assertEqual(run.call_args.kwargs["api_key"], KEY)
 
 
 if __name__ == "__main__":

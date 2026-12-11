@@ -57,7 +57,9 @@ class Predictor(BasePredictor):
         ),
         context: str = Input(description="Optional brief shown before the alternatives.", default=""),
         request_id: str = Input(
-            description="Optional UUID: the same ID and inputs within 6 hours never run twice.",
+            description=(
+                "Recommended UUID: re-running with the same ID and inputs within 6 hours never runs twice."
+            ),
             default="",
         ),
         include_reasons: bool = Input(description="Also return example reasons.", default=True),
@@ -65,7 +67,13 @@ class Predictor(BasePredictor):
             description="Stop waiting after this long.", default=900, ge=60, le=1800
         ),
     ) -> dict:
-        key = minds_api_key.get_secret_value() if minds_api_key is not None else ""
+        key = (minds_api_key.get_secret_value() if minds_api_key is not None else "") or ""
+        if not key.strip():
+            raise RuntimeError(
+                "Set the minds_api_key input to your Minds API key (Minds, Settings, API Keys)."
+            )
+        # Pasted keys often carry a trailing newline; the key itself never contains whitespace.
+        key = key.strip()
         try:
             return run_preference(
                 to_alternatives(alternatives, parse_labels(labels, len(alternatives))),
@@ -76,7 +84,7 @@ class Predictor(BasePredictor):
                 timeout_seconds=timeout_seconds,
                 reasons=include_reasons,
                 source="Replicate",
-                api_key=key or "",
+                api_key=key,
             )
         except MindsError as error:
             # Fail the prediction with the redacted Minds message (it names the request ID to retry

@@ -29,11 +29,15 @@ build context (it is git-ignored there) and runs `cog push`.
 apps/replicate/push.sh --prepare-only
 cd apps/replicate
 cog predict \
-  -i 'alternatives=["https://raw.githubusercontent.com/minds-ai-co/minds-integrations/main/apps/comfyui/example_workflows/assets/minds-sample-a.png", "https://raw.githubusercontent.com/minds-ai-co/minds-integrations/main/apps/comfyui/example_workflows/assets/minds-sample-b.png"]' \
-  -i 'audience_ids=["<minds-audience-id>"]' \
+  -i alternatives=https://raw.githubusercontent.com/minds-ai-co/minds-integrations/main/apps/comfyui/example_workflows/assets/minds-sample-a.png \
+  -i alternatives=https://raw.githubusercontent.com/minds-ai-co/minds-integrations/main/apps/comfyui/example_workflows/assets/minds-sample-b.png \
+  -i audience_ids=<minds-audience-id> \
   -i minds_api_key="$MINDS_API_KEY" \
   -i question="Which creative would make you stop scrolling?"
 ```
+
+List inputs take one `-i` per item. This local test puts the key in the process arguments; use it on
+your own machine only.
 
 ## Inputs
 
@@ -45,7 +49,7 @@ cog predict \
 | `question` | The preference question, without restating the options |
 | `labels` | Optional: JSON array or one label per line, in order. Default `Option 1`, `Option 2`, ... |
 | `context` | Optional brief shown before the alternatives |
-| `request_id` | Optional UUID. Retrying with the same ID and inputs within 6 hours never creates a second Study or asks twice |
+| `request_id` | Recommended UUID. Re-running with the same ID and inputs within 6 hours never creates a second Study or asks twice. Without it, re-running a failed prediction starts a new Study (use the request ID named in the error) |
 | `include_reasons` | Default `true`: also wait for example reasons (about 10-15 s more) |
 | `timeout_seconds` | 60-1800, default 900. Video alternatives take several minutes |
 
