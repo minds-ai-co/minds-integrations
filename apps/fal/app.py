@@ -6,16 +6,23 @@ Usage counts against your Minds plan; fal bills only the small CPU machine that 
 
     fal secrets set MINDS_API_KEY=<your Minds API key>
     PYTHONPATH=packages/minds-preference-python fal deploy apps/fal/app.py::MindsAudiencePreference
+
+Public mode (one deployment that many callers use, e.g. a marketplace listing): deploy
+MindsAudiencePreferencePublic instead. Every call must send the caller's own key in the
+X-Minds-Api-Key header (never in the JSON body, which fal keeps in the owner's request history);
+the deployer's secret is never used.
 """
 
 import fal
 from fastapi import HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 SAMPLE = "https://raw.githubusercontent.com/minds-ai-co/minds-integrations/main/apps/comfyui/example_workflows/assets"
 
 
 class Alternative(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     url: str | None = Field(
         default=None,
         description="Public HTTPS image or video URL, for example an output of another fal model.",
@@ -33,6 +40,9 @@ class Alternative(BaseModel):
 
 
 class PreferenceInput(BaseModel):
+    # Unknown fields are refused, so a Minds key put in the body fails instead of being ignored.
+    model_config = ConfigDict(extra="forbid")
+
     alternatives: list[Alternative] = Field(
         min_length=2,
         max_length=20,
@@ -101,30 +111,26 @@ class PreferenceOutput(BaseModel):
 
 
 def to_http(error) -> HTTPException:
-    """Transient Minds errors are 503 with the request ID to retry; the rest are for the caller to fix."""
-    if error.retryable:
-        status = 503
-    elif error.status in (401, 402, 403):
-        status = error.status
-    else:
-        status = 400
-    return HTTPException(
-        status_code=status,
-        detail={
-            "message": str(error),
-            "mindsStatus": error.status or None,
-            "code": error.code or None,
-            "retryable": error.retryable,
-            "requestId": error.request_id or None,
-        },
-    )
+    from minds_preference.keys import error_detail, http_status
+
+    return HTTPException(status_code=http_status(error), detail=error_detail(error))
 
 
-def score(payload: PreferenceInput, *, host_seed: str | None = None, run=None) -> PreferenceOutput:
+def score(
+    payload: PreferenceInput,
+    *,
+    headers: dict | None = None,
+    public: bool = False,
+    host_seed: str | None = None,
+    run=None,
+) -> PreferenceOutput:
     from minds_preference import MindsError, run_preference
+    from minds_preference.keys import CALLER_KEY_HINT, caller_key, public_mode
 
     run = run or run_preference
     try:
+        public = public_mode(public)
+        key = caller_key(headers, public=public)
         result = run(
             [item.model_dump(exclude_none=True) for item in payload.alternatives],
             payload.question,
@@ -135,6 +141,9 @@ def score(payload: PreferenceInput, *, host_seed: str | None = None, run=None) -
             reasons=payload.include_reasons,
             source="fal",
             host_seed=host_seed,
+            key_hint=CALLER_KEY_HINT if key else None,
+            # Public mode always passes the caller's key, so the deployer's secret is never read.
+            api_key=key,
         )
     except MindsError as error:
         raise to_http(error) from None
@@ -150,8 +159,45 @@ class MindsAudiencePreference(fal.App):
     keep_alive = 60
     request_timeout = 1900
 
+    public = False
+
     @fal.endpoint("/")
     def rank(self, payload: PreferenceInput) -> PreferenceOutput:
         # Without a caller request ID, the fal request ID keeps platform retries on the same Study.
         context = self.current_request
-        return score(payload, host_seed=context.request_id if context else None)
+        return score(
+            payload,
+            headers=context.headers if context else {},
+            public=self.public,
+            host_seed=context.request_id if context else None,
+        )
+
+
+class MindsAudiencePreferencePublic(MindsAudiencePreference):
+    """One shared deployment for many callers: every call must send its own X-Minds-Api-Key header.
+
+    The deployer's MINDS_API_KEY secret is never read, even if it exists in the fal account.
+    """
+
+    # Its own name, so deploying the private class never replaces this endpoint; public by default
+    # and no fal account secrets injected, so the deployer's MINDS_API_KEY is not even present.
+    app_name = "minds-audience-preference-public"
+    app_auth = "public"
+    secrets = []
+    public = True
+
+    def _add_extra_routes(self, app):
+        super()._add_extra_routes(app)
+        from fastapi.exceptions import RequestValidationError
+        from fastapi.responses import JSONResponse
+        from minds_preference.keys import validation_errors
+
+        async def without_input(request, exc: RequestValidationError):
+            # fal's default handler echoes submitted values; a key pasted into the body would come back.
+            return JSONResponse(
+                {"detail": validation_errors(exc.errors())},
+                422,
+                headers={"x-fal-billable-units": "0"},
+            )
+
+        app.add_exception_handler(RequestValidationError, without_input)

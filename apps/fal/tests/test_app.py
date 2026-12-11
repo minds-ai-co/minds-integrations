@@ -107,6 +107,75 @@ class FalAppTests(unittest.TestCase):
         run.assert_not_called()
 
 
+@unittest.skipIf(fal_app is None, "fal SDK not installed")
+class PublicModeTests(unittest.TestCase):
+    KEY = "caller-key-not-a-secret"
+
+    def client(self, cls):
+        client = TestClient(cls(_allow_init=True)._build_app())
+        client.__enter__()
+        self.addCleanup(client.__exit__, None, None, None)
+        return client
+
+    def test_public_app_refuses_calls_without_the_caller_key_and_never_uses_the_secret(self):
+        client = self.client(fal_app.MindsAudiencePreferencePublic)
+        with (
+            mock.patch.dict(os.environ, {"MINDS_API_KEY": "deployer-key-not-a-secret"}),
+            mock.patch.object(minds_preference, "run_preference", return_value=RESULT) as run,
+        ):
+            response = client.post("/", json=BODY)
+        self.assertEqual(response.status_code, 401)
+        self.assertIn("X-Minds-Api-Key", response.json()["detail"]["message"])
+        run.assert_not_called()
+
+    def test_public_app_uses_only_the_header_key(self):
+        client = self.client(fal_app.MindsAudiencePreferencePublic)
+        with mock.patch.object(minds_preference, "run_preference", return_value=RESULT) as run:
+            response = client.post("/", json=BODY, headers={"X-Minds-Api-Key": self.KEY})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(run.call_args.kwargs["api_key"], self.KEY)
+        self.assertNotIn(self.KEY, response.text)
+
+    def test_a_key_in_the_json_body_is_rejected(self):
+        client = self.client(fal_app.MindsAudiencePreferencePublic)
+        with mock.patch.object(minds_preference, "run_preference") as run:
+            response = client.post(
+                "/", json={**BODY, "minds_api_key": self.KEY}, headers={"X-Minds-Api-Key": self.KEY}
+            )
+        self.assertEqual(response.status_code, 422)
+        self.assertNotIn(self.KEY, response.text)
+        run.assert_not_called()
+
+    def test_public_class_has_its_own_name_public_auth_and_no_secrets(self):
+        cls = fal_app.MindsAudiencePreferencePublic
+        self.assertNotEqual(cls.app_name, fal_app.MindsAudiencePreference.app_name)
+        self.assertEqual(cls.app_auth, "public")
+        self.assertEqual(cls.secrets, [])
+        self.assertEqual(cls.host_kwargs.get("secrets"), [])
+
+    def test_private_app_uses_the_secret_unless_the_caller_sends_a_key(self):
+        client = self.client(fal_app.MindsAudiencePreference)
+        with mock.patch.object(minds_preference, "run_preference", return_value=RESULT) as run:
+            client.post("/", json=BODY)
+            self.assertIsNone(run.call_args.kwargs["api_key"])
+            client.post("/", json=BODY, headers={"X-Minds-Api-Key": self.KEY})
+            self.assertEqual(run.call_args.kwargs["api_key"], self.KEY)
+
+    def test_environment_flag_makes_the_private_app_public(self):
+        client = self.client(fal_app.MindsAudiencePreference)
+        with (
+            mock.patch.dict(os.environ, {"MINDS_REQUIRE_CALLER_KEY": "1"}),
+            mock.patch.object(minds_preference, "run_preference") as run,
+        ):
+            self.assertEqual(client.post("/", json=BODY).status_code, 401)
+        with (
+            mock.patch.dict(os.environ, {"MINDS_REQUIRE_CALLER_KEY": "true"}),
+            mock.patch.object(minds_preference, "run_preference") as run,
+        ):
+            self.assertEqual(client.post("/", json=BODY).status_code, 401)
+        run.assert_not_called()
+
+
 class ErrorTransportTests(unittest.TestCase):
     def test_errors_keep_status_and_request_id_across_processes(self):
         error = MindsError("m", status=429, code="BUSY", retryable=True)

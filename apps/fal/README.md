@@ -28,9 +28,39 @@ plan; fal only bills the CPU time of the forwarding machine.
 
    `local_python_modules` bundles the shared `minds_preference` package with the app.
 
+## Public mode: one deployment for many callers
+
+Use this when Minds (or anyone) deploys one app that other people call, for example a fal
+marketplace listing. Every call must carry **the caller's own** Minds key in the
+`X-Minds-Api-Key` request header; the deployer's `MINDS_API_KEY` secret is never read, even if it
+exists in the fal account. A call without the header gets HTTP 401.
+
+```bash
+PYTHONPATH=packages/minds-preference-python fal deploy apps/fal/app.py::MindsAudiencePreferencePublic --auth public
+```
+
+The public class is its own fal app (`minds-audience-preference-public`), so deploying the private
+class in the same fal account never replaces it. It is public by default (`app_auth = "public"`;
+`--auth public` only makes that explicit) and asks fal to inject **no** account secrets
+(`secrets = []`), so the deployer's `MINDS_API_KEY` is not even in its environment. Setting
+`MINDS_REQUIRE_CALLER_KEY` to anything except empty, `0`, `false`, `no` or `off` turns the private
+class into the same caller-key-only mode.
+
+Why a header: fal keeps request **bodies** (JSON inputs and outputs) for 90 days in the app owner's
+request history; its docs list no such storage for headers. Unknown body fields are refused and the
+error does not echo submitted values; but a key a caller puts into the body anyway has already reached
+fal's request history, so that caller should revoke it. Our code never logs or returns
+the key. Callers can also send `X-Fal-Store-IO: 0` to keep their alternatives and results out of
+that history. Without it, callers' questions, media URLs, Audience IDs and result links are kept
+in the deployer's fal request history; say so in the listing.
+
 ## Call it
 
+
+
 ```python
+import os
+
 import fal_client
 
 result = fal_client.subscribe(
@@ -43,6 +73,8 @@ result = fal_client.subscribe(
         "question": "Which image would make you stop scrolling?",
         "audience_ids": ["<minds-audience-id>"],
     },
+    # Required in public mode; in private mode it overrides the deployer's secret.
+    headers={"X-Minds-Api-Key": os.environ["MINDS_API_KEY"]},
 )
 ```
 
@@ -76,7 +108,7 @@ measured ad performance.
 | HTTP | When | What to do |
 | --- | --- | --- |
 | 400 | Invalid alternatives, unreadable attachment (`code`), Audience not found or unable to answer, incomplete answers | Fix the input or review the Audience in Minds |
-| 401 | The `MINDS_API_KEY` secret is missing or invalid | Set the secret |
+| 401 | No valid Minds key: missing `X-Minds-Api-Key` header (public mode) or missing/invalid `MINDS_API_KEY` secret | Send your key in the header, or set the secret |
 | 402 / 403 | Plan limits or no access to an Audience | Check the Minds account |
 | 503 | Minds busy or the stream was interrupted | Retry with `detail.requestId` |
 
