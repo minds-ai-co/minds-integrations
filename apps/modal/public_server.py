@@ -15,9 +15,10 @@
 # off, and the key never appears in a response.
 
 # Cold start: a Modal Server does not queue requests while it has no running container. The
-# request that wakes it is answered `503 {"error": "no upstreams available"}` and starts a
-# container (a few seconds); later requests succeed. Callers retry a 503 with a short backoff,
-# reusing the same `request_id` (https://modal.com/docs/guide/servers#zero-to-one-scaling).
+# request that wakes it is answered 503 (observed body: `{"error": "no upstreams available"}`) and
+# starts a container (observed: about 3 to 4 s); later requests succeed. Callers retry a 503 with
+# a short backoff, reusing the same `request_id`
+# (https://modal.com/docs/guide/servers#zero-to-one-scaling).
 
 # ```bash
 # PYTHONPATH=packages/minds-preference-python modal deploy apps/modal/public_server.py
@@ -112,10 +113,10 @@ def create_api():
 def serve_in_background(api, port: int, timeout: float = STARTUP_WAIT_SECONDS):
     """Start uvicorn in a daemon thread and return only once it accepts connections.
 
-    Modal reports the container ready as soon as `@modal.enter()` returns. Waiting here means the
-    first request routed to it finds a listening server, and a server that cannot start (port
-    taken, import error in the app) fails the container at once with a clear error instead of
-    only through Modal's startup timeout and health checks.
+    Modal routes requests to a Server container only once its port listens, but before this wait
+    `start()` returned immediately: a server that could not start (port taken, error in the app)
+    then failed only through Modal's startup timeout, with no error naming the cause. Now the
+    container fails at once with a clear error, and readiness coincides with `start()` returning.
     """
     import uvicorn
 
