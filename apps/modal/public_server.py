@@ -14,6 +14,11 @@
 # (https://modal.com/docs/guide/security). Our code never logs the key, the uvicorn access log is
 # off, and the key never appears in a response.
 
+# Cold start: a Modal Server does not queue requests while it has no running container. The
+# request that wakes it is answered `503 {"error": "no upstreams available"}` and starts a
+# container (a few seconds); later requests succeed. Callers retry a 503 with a short backoff,
+# reusing the same `request_id` (https://modal.com/docs/guide/servers#zero-to-one-scaling).
+
 # ```bash
 # PYTHONPATH=packages/minds-preference-python modal deploy apps/modal/public_server.py
 # curl -X POST "$URL" -H "X-Minds-Api-Key: $MINDS_API_KEY" -H "Content-Type: application/json" \
@@ -22,11 +27,15 @@
 # ```
 
 import threading
+import time
 from typing import Annotated
 
 import modal
 
 PORT = 8000
+# Modal fails a container that does not listen within its startup_timeout (30 s by default); our
+# own wait stops earlier so the error names the cause.
+STARTUP_WAIT_SECONDS = 25
 FIELDS = {
     "alternatives",
     "question",
@@ -100,15 +109,34 @@ def create_api():
     return api
 
 
+def serve_in_background(api, port: int, timeout: float = STARTUP_WAIT_SECONDS):
+    """Start uvicorn in a daemon thread and return only once it accepts connections.
+
+    Modal reports the container ready as soon as `@modal.enter()` returns. Waiting here means the
+    first request routed to it finds a listening server, and a server that cannot start (port
+    taken, import error in the app) fails the container at once with a clear error instead of
+    only through Modal's startup timeout and health checks.
+    """
+    import uvicorn
+
+    config = uvicorn.Config(api, host="0.0.0.0", port=port, access_log=False, log_level="warning")
+    server = uvicorn.Server(config)
+    thread = threading.Thread(target=server.run, daemon=True, name="uvicorn")
+    thread.start()
+    deadline = time.monotonic() + timeout
+    while not server.started:
+        if not thread.is_alive():
+            raise RuntimeError(f"uvicorn stopped before listening on port {port}.")
+        if time.monotonic() >= deadline:
+            server.should_exit = True
+            raise RuntimeError(f"uvicorn did not listen on port {port} within {timeout:g} s.")
+        time.sleep(0.02)
+    return server
+
+
 # No `secrets=`: this app has no Minds key of its own.
 @app.server(port=PORT, unauthenticated=True, max_concurrency=20, max_containers=10, scaledown_window=120)
 class PublicPreferenceServer:
     @modal.enter()
     def start(self):
-        import uvicorn
-
-        config = uvicorn.Config(
-            create_api(), host="0.0.0.0", port=PORT, access_log=False, log_level="warning"
-        )
-        self.server = uvicorn.Server(config)
-        threading.Thread(target=self.server.run, daemon=True).start()
+        self.server = serve_in_background(create_api(), PORT)

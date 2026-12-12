@@ -69,6 +69,11 @@ PYTHONPATH=packages/minds-preference-python modal deploy apps/modal/public_serve
   ([Modal security](https://modal.com/docs/guide/security)). The uvicorn access log is off and our
   code never logs or returns the key.
 - Same JSON input and output as the fal app; pass a `request_id` to retry safely.
+- Cold start: Modal Servers do not queue requests while no container runs. After about two idle
+  minutes the next request gets `503 {"error": "no upstreams available"}` and wakes a container,
+  which takes a few seconds; then requests succeed. Retry a 503 with a short backoff (for example
+  1, 2, 4, 8 s) and the same `request_id`
+  ([Modal: zero-to-one scaling](https://modal.com/docs/guide/servers#zero-to-one-scaling)).
 
 ```bash
 curl -X POST "$URL" \
