@@ -39,7 +39,7 @@ class PublicServerTests(unittest.TestCase):
         self.addCleanup(guard.stop)
 
     def test_server_has_no_secret_attached(self):
-        function = public_server.PublicPreferenceServer._get_service_function()
+        function = public_server.Api._get_service_function()
         self.assertEqual(function._spec_.secrets, [])
 
     def test_calls_without_the_header_are_refused_even_with_a_deployer_key_present(self):

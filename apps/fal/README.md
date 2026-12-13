@@ -1,14 +1,18 @@
-# Minds audience preference for fal
+# Mosaic by Minds for fal
 
-Rank the images, videos or texts you generate on fal for your own Minds Audiences. The app is the
+Earlier names: `minds-audience-preference` / `minds-audience-preference-public`
+(classes `MindsAudiencePreference` / `MindsAudiencePreferencePublic`). They were never deployed.
+
+Rank the images, videos or texts you generate on fal for your own Minds Audiences with Mosaic,
+the audience model by Minds. The app is the
 step after generation: you send 2-20 alternatives, a question and Audience IDs, and get back a
 ranking per Audience with shares, winners, example reasons, and a link to the saved Study in Minds.
 
-The app holds no model. It is a small CPU app that forwards each call to the existing Minds Study
+The app is a small adapter that forwards each call to the existing Minds Study
 API (`POST https://getminds.ai/api/v1/studies/{id}/ask`) with **your own Minds API key**, like the
 [n8n node](https://getminds.ai/guide/integration-n8n) and the
 [ComfyUI node](https://getminds.ai/guide/integration-comfyui). Minds usage counts against your Minds
-plan; fal only bills the CPU time of the forwarding machine.
+plan; fal only bills the time of the forwarding machine.
 
 ## Deploy in your fal account
 
@@ -23,7 +27,7 @@ plan; fal only bills the CPU time of the forwarding machine.
 
    ```bash
    pip install fal
-   PYTHONPATH=packages/minds-preference-python fal deploy apps/fal/app.py::MindsAudiencePreference
+   PYTHONPATH=packages/minds-preference-python fal deploy apps/fal/app.py::MosaicOwnKey
    ```
 
    `local_python_modules` bundles the shared `minds_preference` package with the app.
@@ -36,10 +40,10 @@ marketplace listing. Every call must carry **the caller's own** Minds key in the
 exists in the fal account. A call without the header gets HTTP 401.
 
 ```bash
-PYTHONPATH=packages/minds-preference-python fal deploy apps/fal/app.py::MindsAudiencePreferencePublic --auth public
+PYTHONPATH=packages/minds-preference-python fal deploy apps/fal/app.py::Mosaic --auth public
 ```
 
-The public class is its own fal app (`minds-audience-preference-public`), so deploying the private
+The public class is its own fal app (`mosaic`; the own-key class `MosaicOwnKey` deploys as `mosaic-own-key`), so deploying the private
 class in the same fal account never replaces it. It is public by default (`app_auth = "public"`;
 `--auth public` only makes that explicit) and asks fal to inject **no** account secrets
 (`secrets = []`), so the deployer's `MINDS_API_KEY` is not even in its environment. Setting
@@ -64,7 +68,7 @@ import os
 import fal_client
 
 result = fal_client.subscribe(
-    "<fal-username>/minds-audience-preference",
+    "<fal-username>/mosaic",  # or <fal-username>/mosaic-own-key for the own-key deployment
     arguments={
         "alternatives": [
             {"url": "https://v3.fal.media/files/.../a.png", "label": "Variant 1"},

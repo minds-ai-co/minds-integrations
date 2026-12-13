@@ -1,14 +1,14 @@
-"""Minds audience preference as a fal app: rank generated alternatives for your Minds Audiences.
+"""Mosaic by Minds as a fal app: rank generated alternatives for your Minds Audiences.
 
-Deploy it in your own fal account. It holds no model: every call goes to the Minds Study API at
+Deploy it in your own fal account. Every call goes to the Minds Study API at
 https://getminds.ai/api/v1 with your own Minds API key, stored as the fal secret MINDS_API_KEY.
-Usage counts against your Minds plan; fal bills only the small CPU machine that forwards the call.
+Usage counts against your Minds plan; fal bills only the small machine that forwards the call.
 
     fal secrets set MINDS_API_KEY=<your Minds API key>
-    PYTHONPATH=packages/minds-preference-python fal deploy apps/fal/app.py::MindsAudiencePreference
+    PYTHONPATH=packages/minds-preference-python fal deploy apps/fal/app.py::MosaicOwnKey
 
 Public mode (one deployment that many callers use, e.g. a marketplace listing): deploy
-MindsAudiencePreferencePublic instead. Every call must send the caller's own key in the
+Mosaic instead. Every call must send the caller's own key in the
 X-Minds-Api-Key header (never in the JSON body, which fal keeps in the owner's request history);
 the deployer's secret is never used.
 """
@@ -150,8 +150,8 @@ def score(
     return PreferenceOutput.model_validate(result)
 
 
-class MindsAudiencePreference(fal.App):
-    app_name = "minds-audience-preference"
+class MosaicOwnKey(fal.App):
+    app_name = "mosaic-own-key"
     machine_type = "XS"
     requirements = ["requests>=2.32.5,<3"]
     local_python_modules = ["minds_preference"]
@@ -173,7 +173,7 @@ class MindsAudiencePreference(fal.App):
         )
 
 
-class MindsAudiencePreferencePublic(MindsAudiencePreference):
+class Mosaic(MosaicOwnKey):
     """One shared deployment for many callers: every call must send its own X-Minds-Api-Key header.
 
     The deployer's MINDS_API_KEY secret is never read, even if it exists in the fal account.
@@ -181,7 +181,7 @@ class MindsAudiencePreferencePublic(MindsAudiencePreference):
 
     # Its own name, so deploying the private class never replaces this endpoint; public by default
     # and no fal account secrets injected, so the deployer's MINDS_API_KEY is not even present.
-    app_name = "minds-audience-preference-public"
+    app_name = "mosaic"
     app_auth = "public"
     secrets = []
     public = True

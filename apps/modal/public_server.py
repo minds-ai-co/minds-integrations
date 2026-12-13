@@ -2,9 +2,9 @@
 # cmd: ["modal", "serve", "apps/modal/public_server.py"]
 # ---
 
-# # A public Minds audience-preference endpoint where every caller brings their own key
+# # Mosaic by Minds: a public endpoint where every caller brings their own key
 
-# `audience_preference.py` runs on the deployer's own Minds key. This app is for the other case:
+# `mosaic_own_key.py` runs on the deployer's own Minds key. This app is for the other case:
 # one deployment that many people call (for example a shared demo). It has **no Modal Secret at
 # all**, so it cannot use the deployer's key. Every request must carry the caller's own Minds API
 # key in the `X-Minds-Api-Key` header; without it the server answers 401 before calling Minds.
@@ -52,7 +52,7 @@ image = (
     .pip_install("requests>=2.32.5,<3", "fastapi>=0.115,<1", "uvicorn>=0.30,<1")
     .add_local_python_source("minds_preference")
 )
-app = modal.App("minds-audience-preference-public", image=image)
+app = modal.App("mosaic", image=image)
 
 
 def create_api():
@@ -70,7 +70,7 @@ def create_api():
         validation_errors,
     )
 
-    api = FastAPI(title="Minds audience preference", docs_url=None, redoc_url=None, openapi_url=None)
+    api = FastAPI(title="Mosaic by Minds", docs_url=None, redoc_url=None, openapi_url=None)
 
     @api.get("/health")
     def health():
@@ -137,7 +137,7 @@ def serve_in_background(api, port: int, timeout: float = STARTUP_WAIT_SECONDS):
 
 # No `secrets=`: this app has no Minds key of its own.
 @app.server(port=PORT, unauthenticated=True, max_concurrency=20, max_containers=10, scaledown_window=120)
-class PublicPreferenceServer:
+class Api:
     @modal.enter()
     def start(self):
         self.server = serve_in_background(create_api(), PORT)

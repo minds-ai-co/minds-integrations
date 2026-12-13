@@ -1,7 +1,9 @@
-# Minds audience preference for Replicate
+# Mosaic by Minds
 
-A Cog model that ranks generated images, videos or texts for the caller's own Minds Audiences.
-CPU only and no weights: each prediction calls the existing Minds Study API at
+Earlier name: `mindsai/minds-audience-preference`. That model stays online and points here.
+
+Rank generated images, videos or texts for your own Minds Audiences with Mosaic, the audience
+model by Minds. Each prediction calls the existing Minds Study API at
 `https://getminds.ai/api/v1` with the caller's own Minds API key, passed as the Secret input
 `minds_api_key`. Minds usage counts against the caller's Minds plan, like the [n8n node](https://getminds.ai/guide/integration-n8n)
 and the [ComfyUI node](https://getminds.ai/guide/integration-comfyui).
@@ -27,10 +29,10 @@ called. The key is a Cog `Secret` input, which fits the public case:
 ## Push to Replicate
 
 Prerequisites: the [Cog CLI](https://github.com/replicate/cog), Docker, `cog login`, and a model
-created on replicate.com (hardware: CPU). From the root of this repository:
+created on replicate.com (hardware: CPU, as the adapter only forwards calls). From the root of this repository:
 
 ```bash
-apps/replicate/push.sh r8.im/<replicate-owner>/minds-audience-preference
+apps/replicate/push.sh r8.im/<replicate-owner>/mosaic
 ```
 
 `push.sh` copies the shared `packages/minds-preference-python/minds_preference` package into the

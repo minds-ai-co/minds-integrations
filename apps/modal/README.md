@@ -1,9 +1,12 @@
-# Minds audience preference for Modal
+# Mosaic by Minds for Modal
+
+Earlier names: the public endpoint was the app `minds-audience-preference-public` and the own-key
+example was `minds-audience-preference` (`audience_preference.py`). The old public app stays
+deployed until every guide links to `mosaic`; then it can be stopped.
 
 A Modal app with one function, `rank_alternatives`, that ranks generated images, videos or texts
 for your own Minds Audiences, plus a runnable example in the style of
-[modal-examples](https://github.com/modal-labs/modal-examples). It holds no model: a small CPU
-function forwards each call to the existing Minds Study API at `https://getminds.ai/api/v1` with
+[modal-examples](https://github.com/modal-labs/modal-examples). A small function forwards each call to the existing Minds Study API at `https://getminds.ai/api/v1` with
 **your own Minds API key** from a `modal.Secret`, like the
 [n8n node](https://getminds.ai/guide/integration-n8n) and the
 [ComfyUI node](https://getminds.ai/guide/integration-comfyui). Minds usage counts against your Minds
@@ -20,7 +23,7 @@ pip install modal
 modal secret create minds-api-key MINDS_API_KEY=<your Minds API key>
 # from the root of this repository
 PYTHONPATH=packages/minds-preference-python \
-  modal run apps/modal/audience_preference.py --audience-ids <minds-audience-id>
+  modal run apps/modal/mosaic_own_key.py --audience-ids <minds-audience-id>
 ```
 
 Pass your own alternatives with
@@ -29,13 +32,13 @@ Pass your own alternatives with
 ## Call it from your own Modal app
 
 ```bash
-PYTHONPATH=packages/minds-preference-python modal deploy apps/modal/audience_preference.py
+PYTHONPATH=packages/minds-preference-python modal deploy apps/modal/mosaic_own_key.py
 ```
 
 ```python
 import modal
 
-rank = modal.Function.from_name("minds-audience-preference", "rank_alternatives")
+rank = modal.Function.from_name("mosaic-own-key", "rank_alternatives")
 result = rank.remote(
     [{"url": image_url_a, "label": "A"}, {"url": image_url_b, "label": "B"}],
     "Which image would make you stop scrolling?",
@@ -52,7 +55,7 @@ already retries transient Minds errors with the same request ID.
 
 ## Public mode: one deployment for many callers
 
-`audience_preference.py` uses the deployer's own key (from the `minds-api-key` Secret), so deploy it
+`mosaic_own_key.py` uses the deployer's own key (from the `minds-api-key` Secret), so deploy it
 only for your own use. For one deployment that other people call, deploy
 [`public_server.py`](public_server.py) instead:
 

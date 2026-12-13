@@ -2,7 +2,7 @@
 
     pip install fal-client
     export FAL_KEY=...                        # your fal key
-    export MINDS_FAL_APP=<fal-username>/minds-audience-preference   # the deployed app
+    export MINDS_FAL_APP=<fal-username>/mosaic   # the deployed app (own-key: .../mosaic-own-key)
     export MINDS_API_KEY=...                  # your own Minds key, sent as X-Minds-Api-Key
     python apps/fal/examples/rank_flux_outputs.py <minds-audience-id> [<audience-id> ...]
 
