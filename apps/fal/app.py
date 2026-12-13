@@ -5,10 +5,10 @@ https://getminds.ai/api/v1 with your own Minds API key, stored as the fal secret
 Usage counts against your Minds plan; fal bills only the small machine that forwards the call.
 
     fal secrets set MINDS_API_KEY=<your Minds API key>
-    PYTHONPATH=packages/minds-preference-python fal deploy apps/fal/app.py::Mosaic
+    PYTHONPATH=packages/minds-preference-python fal deploy apps/fal/app.py::MosaicOwnKey
 
 Public mode (one deployment that many callers use, e.g. a marketplace listing): deploy
-MosaicPublic instead. Every call must send the caller's own key in the
+Mosaic instead. Every call must send the caller's own key in the
 X-Minds-Api-Key header (never in the JSON body, which fal keeps in the owner's request history);
 the deployer's secret is never used.
 """
@@ -150,7 +150,7 @@ def score(
     return PreferenceOutput.model_validate(result)
 
 
-class Mosaic(fal.App):
+class MosaicOwnKey(fal.App):
     app_name = "mosaic-own-key"
     machine_type = "XS"
     requirements = ["requests>=2.32.5,<3"]
@@ -173,7 +173,7 @@ class Mosaic(fal.App):
         )
 
 
-class MosaicPublic(Mosaic):
+class Mosaic(MosaicOwnKey):
     """One shared deployment for many callers: every call must send its own X-Minds-Api-Key header.
 
     The deployer's MINDS_API_KEY secret is never read, even if it exists in the fal account.

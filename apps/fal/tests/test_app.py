@@ -51,12 +51,12 @@ BODY = {
 class FalAppTests(unittest.TestCase):
     def setUp(self):
         # Entering the client runs fal's lifespan, which sets up the per-request context.
-        self.client = TestClient(fal_app.Mosaic(_allow_init=True)._build_app())
+        self.client = TestClient(fal_app.MosaicOwnKey(_allow_init=True)._build_app())
         self.client.__enter__()
         self.addCleanup(self.client.__exit__, None, None, None)
 
     def test_app_is_a_small_cpu_forwarder_with_the_shared_core(self):
-        cls = fal_app.Mosaic
+        cls = fal_app.MosaicOwnKey
         self.assertEqual(cls.machine_type, "XS")
         self.assertEqual(cls.local_python_modules, ["minds_preference"])
         self.assertEqual(cls.requirements, ["requests>=2.32.5,<3"])
@@ -118,7 +118,7 @@ class PublicModeTests(unittest.TestCase):
         return client
 
     def test_public_app_refuses_calls_without_the_caller_key_and_never_uses_the_secret(self):
-        client = self.client(fal_app.MosaicPublic)
+        client = self.client(fal_app.Mosaic)
         with (
             mock.patch.dict(os.environ, {"MINDS_API_KEY": "deployer-key-not-a-secret"}),
             mock.patch.object(minds_preference, "run_preference", return_value=RESULT) as run,
@@ -129,7 +129,7 @@ class PublicModeTests(unittest.TestCase):
         run.assert_not_called()
 
     def test_public_app_uses_only_the_header_key(self):
-        client = self.client(fal_app.MosaicPublic)
+        client = self.client(fal_app.Mosaic)
         with mock.patch.object(minds_preference, "run_preference", return_value=RESULT) as run:
             response = client.post("/", json=BODY, headers={"X-Minds-Api-Key": self.KEY})
         self.assertEqual(response.status_code, 200)
@@ -137,7 +137,7 @@ class PublicModeTests(unittest.TestCase):
         self.assertNotIn(self.KEY, response.text)
 
     def test_a_key_in_the_json_body_is_rejected(self):
-        client = self.client(fal_app.MosaicPublic)
+        client = self.client(fal_app.Mosaic)
         with mock.patch.object(minds_preference, "run_preference") as run:
             response = client.post(
                 "/", json={**BODY, "minds_api_key": self.KEY}, headers={"X-Minds-Api-Key": self.KEY}
@@ -147,14 +147,14 @@ class PublicModeTests(unittest.TestCase):
         run.assert_not_called()
 
     def test_public_class_has_its_own_name_public_auth_and_no_secrets(self):
-        cls = fal_app.MosaicPublic
-        self.assertNotEqual(cls.app_name, fal_app.Mosaic.app_name)
+        cls = fal_app.Mosaic
+        self.assertNotEqual(cls.app_name, fal_app.MosaicOwnKey.app_name)
         self.assertEqual(cls.app_auth, "public")
         self.assertEqual(cls.secrets, [])
         self.assertEqual(cls.host_kwargs.get("secrets"), [])
 
     def test_private_app_uses_the_secret_unless_the_caller_sends_a_key(self):
-        client = self.client(fal_app.Mosaic)
+        client = self.client(fal_app.MosaicOwnKey)
         with mock.patch.object(minds_preference, "run_preference", return_value=RESULT) as run:
             client.post("/", json=BODY)
             self.assertIsNone(run.call_args.kwargs["api_key"])
@@ -162,7 +162,7 @@ class PublicModeTests(unittest.TestCase):
             self.assertEqual(run.call_args.kwargs["api_key"], self.KEY)
 
     def test_environment_flag_makes_the_private_app_public(self):
-        client = self.client(fal_app.Mosaic)
+        client = self.client(fal_app.MosaicOwnKey)
         with (
             mock.patch.dict(os.environ, {"MINDS_REQUIRE_CALLER_KEY": "1"}),
             mock.patch.object(minds_preference, "run_preference") as run,

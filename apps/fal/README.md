@@ -27,7 +27,7 @@ plan; fal only bills the time of the forwarding machine.
 
    ```bash
    pip install fal
-   PYTHONPATH=packages/minds-preference-python fal deploy apps/fal/app.py::Mosaic
+   PYTHONPATH=packages/minds-preference-python fal deploy apps/fal/app.py::MosaicOwnKey
    ```
 
    `local_python_modules` bundles the shared `minds_preference` package with the app.
@@ -40,10 +40,10 @@ marketplace listing. Every call must carry **the caller's own** Minds key in the
 exists in the fal account. A call without the header gets HTTP 401.
 
 ```bash
-PYTHONPATH=packages/minds-preference-python fal deploy apps/fal/app.py::MosaicPublic --auth public
+PYTHONPATH=packages/minds-preference-python fal deploy apps/fal/app.py::Mosaic --auth public
 ```
 
-The public class is its own fal app (`mosaic`; the own-key class is `mosaic-own-key`), so deploying the private
+The public class is its own fal app (`mosaic`; the own-key class `MosaicOwnKey` deploys as `mosaic-own-key`), so deploying the private
 class in the same fal account never replaces it. It is public by default (`app_auth = "public"`;
 `--auth public` only makes that explicit) and asks fal to inject **no** account secrets
 (`secrets = []`), so the deployer's `MINDS_API_KEY` is not even in its environment. Setting
@@ -68,7 +68,7 @@ import os
 import fal_client
 
 result = fal_client.subscribe(
-    "<fal-username>/mosaic",
+    "<fal-username>/mosaic",  # or <fal-username>/mosaic-own-key for the own-key deployment
     arguments={
         "alternatives": [
             {"url": "https://v3.fal.media/files/.../a.png", "label": "Variant 1"},
