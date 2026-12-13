@@ -22,13 +22,21 @@ from .contract import (
 )
 
 INTERPRETATION = "Estimated preference among these alternatives; not measured ad performance."
-STUDY_PREFIX = "Audience preference"
+STUDY_PREFIX = "Mosaic"
+# Studies created before the Mosaic rename (13 Dec 2026). A retry with the same request ID replays
+# such a Study under its old name; it still belongs to the same inputs.
+LEGACY_STUDY_PREFIXES = ("Audience preference",)
 MAX_ATTEMPTS = 5
 
 
-def study_name(source: str, fingerprint: str) -> str:
+def study_name(source: str, fingerprint: str, prefix: str = STUDY_PREFIX) -> str:
     # The fingerprint in the name lets a replayed Study prove it belongs to the same inputs.
-    return f"{STUDY_PREFIX} ({source}) {fingerprint[:12]}"
+    return f"{prefix} ({source}) {fingerprint[:12]}"
+
+
+def study_names(source: str, fingerprint: str) -> set[str]:
+    """The current name and the pre-rename names a replayed Study for these inputs may carry."""
+    return {study_name(source, fingerprint, prefix) for prefix in (STUDY_PREFIX, *LEGACY_STUDY_PREFIXES)}
 
 
 def review_url(study_id: str) -> str:
@@ -171,7 +179,7 @@ class Preference:
             ),
         )
         study_id = uuid_text(study.get("id"), "Study ID")
-        if study.get("name") not in (None, name):
+        if study.get("name") is not None and study.get("name") not in study_names(self.source, fingerprint):
             raise MindsError("This request ID was used for different inputs. Use a new request ID.")
 
         body = {
