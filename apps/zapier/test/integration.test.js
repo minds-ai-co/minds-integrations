@@ -79,11 +79,11 @@ test("turns API errors into actionable messages", () => {
   assert.equal(handleErrors(skipped, z), skipped);
 });
 
-test("polls Studies page by page", async () => {
+test("polls Studies page by page in the summary view", async () => {
   const z = fakeZ(() => response({ data: [{ id: "study-1", name: "One" }] }));
   const result = await App.triggers.new_study.operation.perform(z, { meta: { page: 2 } });
   assert.equal(z.calls[0].url, "https://getminds.ai/api/v1/studies");
-  assert.deepEqual(z.calls[0].params, { limit: 100, offset: 200 });
+  assert.deepEqual(z.calls[0].params, { view: "summary", limit: 100, offset: 200 });
   assert.equal(result[0].id, "study-1");
 });
 
@@ -116,18 +116,30 @@ test("finds a Study by ID and treats 404 as no result", async () => {
   assert.deepEqual(await App.searches.find_study.operation.perform(missing, { inputData: { studyId: "x" } }), []);
 });
 
-test("finds a Study by exact name across pages", async () => {
+test("finds a Study by exact name through the server-side name search", async () => {
   const z = fakeZ((options) =>
     response({
       data:
         options.params.offset === 0
-          ? Array.from({ length: 100 }, (_, index) => ({ id: `s-${index}`, name: `Study ${index}` }))
+          ? Array.from({ length: 100 }, (_, index) => ({ id: `s-${index}`, name: `Homepage Review ${index}` }))
           : [{ id: "target", name: "Homepage Review" }],
     }),
   );
   const result = await App.searches.find_study.operation.perform(z, { inputData: { name: " homepage review " } });
   assert.deepEqual(result.map((s) => s.id), ["target"]);
-  assert.equal(z.calls.length, 2);
+  assert.deepEqual(
+    z.calls.map((call) => call.params),
+    [
+      { view: "summary", search: "homepage review", limit: 100, offset: 0 },
+      { view: "summary", search: "homepage review", limit: 100, offset: 100 },
+    ],
+  );
+});
+
+test("a name that only matches as a substring is no result, in one request", async () => {
+  const z = fakeZ(() => response({ data: [{ id: "s-1", name: "Homepage Review Q4" }] }));
+  assert.deepEqual(await App.searches.find_study.operation.perform(z, { inputData: { name: "Homepage Review" } }), []);
+  assert.equal(z.calls.length, 1);
 });
 
 test("returns no summary until one is persisted", async () => {

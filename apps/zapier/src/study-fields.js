@@ -31,6 +31,10 @@ const studySample = {
   ],
 };
 
+// Study lists only feed the fields above, so they read the summary view: each
+// Audience comes with its id and name, without its Minds.
+const STUDY_LIST_PARAMS = { view: "summary" };
+
 const studyIdField = (overrides = {}) => ({
   key: "studyId",
   label: "Study",
@@ -41,4 +45,4 @@ const studyIdField = (overrides = {}) => ({
   ...overrides,
 });
 
-module.exports = { studyIdField, studyOutputFields, studySample };
+module.exports = { STUDY_LIST_PARAMS, studyIdField, studyOutputFields, studySample };

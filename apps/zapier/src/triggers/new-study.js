@@ -1,5 +1,5 @@
 const { pageParams, request, toZapierRecord, unwrapData } = require("../client");
-const { studyOutputFields, studySample } = require("../study-fields");
+const { STUDY_LIST_PARAMS, studyOutputFields, studySample } = require("../study-fields");
 
 // GET /studies is ordered by updatedAt desc; Zapier deduplicates by id, so a
 // Study triggers once, when it first appears.
@@ -7,7 +7,7 @@ const perform = async (z, bundle) => {
   const payload = await request(z, {
     method: "GET",
     path: "/studies",
-    params: pageParams(bundle),
+    params: { ...STUDY_LIST_PARAMS, ...pageParams(bundle) },
   });
   const studies = unwrapData(payload);
   if (!Array.isArray(studies)) throw new Error("Minds returned an invalid Study list.");

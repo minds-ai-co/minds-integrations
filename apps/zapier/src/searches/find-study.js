@@ -1,15 +1,19 @@
 const { PAGE_SIZE, request, toZapierRecord, unwrapData } = require("../client");
-const { studyIdField, studyOutputFields, studySample } = require("../study-fields");
+const { STUDY_LIST_PARAMS, studyIdField, studyOutputFields, studySample } = require("../study-fields");
 
 const MAX_NAME_SEARCH_PAGES = 10;
 
+// The API filters by name (case-insensitive substring) on an indexed column
+// and the summary view leaves out each Audience's Minds, so a large account
+// answers in one small request. The exact-name rule stays here.
 const findByName = async (z, name) => {
-  const wanted = name.trim().toLowerCase();
+  const search = name.trim();
+  const wanted = search.toLowerCase();
   for (let page = 0; page < MAX_NAME_SEARCH_PAGES; page += 1) {
     const payload = await request(z, {
       method: "GET",
       path: "/studies",
-      params: { limit: PAGE_SIZE, offset: page * PAGE_SIZE },
+      params: { ...STUDY_LIST_PARAMS, search, limit: PAGE_SIZE, offset: page * PAGE_SIZE },
     });
     const studies = unwrapData(payload);
     if (!Array.isArray(studies)) throw new Error("Minds returned an invalid Study list.");
