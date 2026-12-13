@@ -142,6 +142,22 @@ test("a name that only matches as a substring is no result, in one request", asy
   assert.equal(z.calls.length, 1);
 });
 
+test("searches with a term the API matches literally and accepts", async () => {
+  const termFor = async (name) => {
+    const z = fakeZ(() => response({ data: [{ id: "s-1", name }] }));
+    const result = await App.searches.find_study.operation.perform(z, { inputData: { name } });
+    assert.deepEqual(result.map((s) => s.id), ["s-1"]);
+    return z.calls[0].params.search;
+  };
+  // A backslash is an escape character in the API's name filter.
+  assert.equal(await termFor("Q4\\Homepage review"), "Homepage review");
+  assert.equal(await termFor("Q4\\"), "Q4");
+  assert.equal(await termFor("\\"), undefined);
+  // The API rejects a term over 200 characters.
+  const long = `${"x".repeat(199)} ${"y".repeat(50)}`;
+  assert.equal(await termFor(long), "x".repeat(199));
+});
+
 test("returns no summary until one is persisted", async () => {
   const empty = fakeZ(() => response({ data: { summary: null, revision: 0 } }));
   assert.deepEqual(
