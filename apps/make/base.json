@@ -1,7 +1,6 @@
 {
   "baseUrl": "https://getminds.ai/api/v1",
   "headers": {
-    "Authorization": "Bearer {{connection.apiKey}}",
     "Accept": "application/json"
   },
   "response": {

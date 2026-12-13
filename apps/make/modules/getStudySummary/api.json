@@ -13,5 +13,8 @@
       "messageCount": "{{body.data.messageCount}}",
       "newMessageCount": "{{body.data.newMessageCount}}"
     }
+  },
+  "headers": {
+    "Authorization": "Bearer {{connection.apiKey}}"
   }
 }

@@ -20,5 +20,8 @@
       "offset": "{{(pagination.page - 1) * 100}}"
     },
     "condition": "{{body.pagination.offset + body.pagination.limit < body.pagination.total}}"
+  },
+  "headers": {
+    "Authorization": "Bearer {{connection.apiKey}}"
   }
 }
