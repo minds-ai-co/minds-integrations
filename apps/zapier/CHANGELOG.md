@@ -1,6 +1,6 @@
 ## 1.4.1
 
-Find Study by name now asks Minds to search by name, so it answers quickly on accounts with many Studies and also finds older ones. The New Study trigger and the Study dropdown load a lighter Study list. No input changes; existing Zaps keep working. #search/find_study #trigger/new_study
+Find Study by name now asks Minds to search by name, so it answers quickly on accounts with many Studies and also finds older ones. The New Study trigger, Find Study by name and the Study dropdown now load the summary Study list: each Audience comes with its ID, name and Mind count, but no longer lists its Minds. Find Study by ID still returns the full Study. No input changes. #search/find_study #trigger/new_study
 
 ## 1.4.0
 
