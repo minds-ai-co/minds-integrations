@@ -86,7 +86,7 @@ class CreativeWorkflow:
                     "/api/v1/studies",
                     key=request_key(request_id, "study"),
                     body={
-                        "name": "ComfyUI creative preference",
+                        "name": "Mosaic (ComfyUI) creative preference",
                         "audienceIds": ids,
                         "isLinkSharingEnabled": False,
                     },

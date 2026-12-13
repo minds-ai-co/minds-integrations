@@ -140,6 +140,19 @@ class PreferenceTests(unittest.TestCase):
         self.assertEqual(len(session.calls), 2)
         self.assertEqual(result["audiences"][0]["reasons"], [])
 
+    def test_study_is_named_mosaic(self):
+        session = Session(study(), Response(events=forecast_events()))
+        engine(session).run(IMAGES, "q", [AUDIENCE], request=REQUEST)
+        self.assertRegex(session.calls[0]["json"]["name"], r"^Mosaic \(test\) [0-9a-f]{12}$")
+
+    def test_replayed_study_with_its_pre_rename_name_is_accepted(self):
+        first = Session(study(), Response(events=forecast_events()))
+        engine(first).run(IMAGES, "q", [AUDIENCE], request=REQUEST)
+        legacy = first.calls[0]["json"]["name"].replace("Mosaic", "Audience preference", 1)
+        session = Session(study(name=legacy), Response(events=forecast_events()))
+        result = engine(session).run(IMAGES, "q", [AUDIENCE], request=REQUEST)
+        self.assertEqual(result["studyId"], STUDY)
+
     def test_reused_request_id_with_other_inputs_is_refused(self):
         session = Session(study(name=study_name("test", "0" * 64)))
         with self.assertRaisesRegex(MindsError, "different inputs"):
