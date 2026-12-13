@@ -153,6 +153,11 @@ class PreferenceTests(unittest.TestCase):
         result = engine(session).run(IMAGES, "q", [AUDIENCE], request=REQUEST)
         self.assertEqual(result["studyId"], STUDY)
 
+    def test_pre_rename_study_for_other_inputs_is_refused(self):
+        session = Session(study(name=study_name("test", "0" * 64, prefix="Audience preference")))
+        with self.assertRaisesRegex(MindsError, "different inputs"):
+            engine(session).run(IMAGES, "q", [AUDIENCE], request=REQUEST)
+
     def test_reused_request_id_with_other_inputs_is_refused(self):
         session = Session(study(name=study_name("test", "0" * 64)))
         with self.assertRaisesRegex(MindsError, "different inputs"):
