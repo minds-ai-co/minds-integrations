@@ -1,6 +1,6 @@
-"""Minds audience preference as a Replicate (Cog) model: rank generated alternatives for your Audiences.
+"""Mosaic by Minds as a Replicate (Cog) model: rank generated alternatives for your Audiences.
 
-CPU only, no weights. Each prediction calls the existing Minds Study API at https://getminds.ai/api/v1
+Each prediction calls the existing Minds Study API at https://getminds.ai/api/v1
 with the caller's own Minds API key, passed as the Secret input `minds_api_key`. Minds usage counts
 against the caller's Minds plan.
 """

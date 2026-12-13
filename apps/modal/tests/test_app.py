@@ -7,7 +7,7 @@ from unittest import mock
 import minds_preference
 
 try:
-    import audience_preference as modal_app
+    import mosaic_own_key as modal_app
 except ImportError:  # pragma: no cover - the CI job installs modal and sets MINDS_REQUIRE_SDK
     if os.environ.get("MINDS_REQUIRE_SDK"):
         raise
@@ -41,7 +41,7 @@ RESULT = {
 @unittest.skipIf(modal_app is None, "modal SDK not installed")
 class ModalAppTests(unittest.TestCase):
     def test_function_uses_the_customer_secret_and_one_app(self):
-        self.assertEqual(modal_app.app.name, "minds-audience-preference")
+        self.assertEqual(modal_app.app.name, "mosaic-own-key")
         secrets = modal_app.rank_alternatives._spec_.secrets
         self.assertEqual(len(secrets), 1)
         self.assertIn("minds-api-key", repr(secrets[0]))

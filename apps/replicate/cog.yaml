@@ -1,4 +1,4 @@
-# Minds audience preference: CPU only, no weights. Build with ./push.sh (it bundles the shared core).
+# Mosaic by Minds (Replicate adapter). Build with ./push.sh (it bundles the shared core).
 build:
   gpu: false
   python_version: "3.12"

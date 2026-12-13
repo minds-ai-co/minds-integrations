@@ -1,17 +1,16 @@
 # ---
-# cmd: ["modal", "run", "apps/modal/audience_preference.py", "--audience-ids", "<minds-audience-id>"]
+# cmd: ["modal", "run", "apps/modal/mosaic_own_key.py", "--audience-ids", "<minds-audience-id>"]
 # ---
 
-# # Rank generated creative with a simulated audience
+# # Mosaic by Minds: rank generated creative with a simulated audience
 
 # You generated a few ad images, thumbnails or headlines on Modal. Which one will land with the
-# people it is for? This example sends the alternatives to [Minds](https://getminds.ai), which
-# shows them to a simulated Audience and returns a ranking per Audience with shares, winners and
+# people it is for? This example sends the alternatives to Mosaic by [Minds](https://getminds.ai),
+# which shows them to a simulated Audience and returns a ranking per Audience with shares, winners and
 # example reasons, plus a link to the saved Study.
 
-# Nothing runs on a GPU here: the function is a small CPU forwarder to the Minds Study API at
-# `https://getminds.ai/api/v1`, using your own Minds API key. Minds usage counts against your
-# Minds plan.
+# The function forwards each call to the Minds Study API at `https://getminds.ai/api/v1`, using
+# your own Minds API key. Minds usage counts against your Minds plan.
 
 # ## Set up
 
@@ -37,7 +36,7 @@ image = (
     .pip_install("requests>=2.32.5,<3")
     .add_local_python_source("minds_preference")
 )
-app = modal.App("minds-audience-preference", image=image)
+app = modal.App("mosaic-own-key", image=image)
 minds_secret = modal.Secret.from_name("minds-api-key", required_keys=["MINDS_API_KEY"])
 
 # ## Rank the alternatives

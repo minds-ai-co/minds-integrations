@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Bundle the shared minds_preference core into the Cog build context, then push (or only prepare).
-#   apps/replicate/push.sh r8.im/<owner>/minds-audience-preference
+#   apps/replicate/push.sh r8.im/<owner>/mosaic
 #   apps/replicate/push.sh --prepare-only     # then: cd apps/replicate && cog predict ...
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
