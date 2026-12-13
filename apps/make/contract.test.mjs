@@ -300,6 +300,10 @@ test("Make an API call sends a relative path with the connection's key", async (
   assert.equal(calls[0].path.endsWith("/auth/me"), true);
   assert.equal(calls[0].headers.Authorization, "Bearer minds_test_key");
   assert.equal(output.statusCode, 200);
+  // A user's own Authorization header still wins, as before the key left the base.
+  const custom = fakeMinds();
+  await run(module("makeApiCall"), { url: "/v1/auth/me", method: "GET", headers: [{ key: "Authorization", value: "Bearer minds_other" }] }, { fetch: custom.fetch }).catch(() => null);
+  assert.equal(custom.calls[0].headers.Authorization, "Bearer minds_other");
 });
 
 // Shared vector from the webapp's tests/unit/server/domain/automations/external-trigger.test.ts.
