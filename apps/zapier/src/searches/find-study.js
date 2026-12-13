@@ -1,15 +1,30 @@
 const { PAGE_SIZE, request, toZapierRecord, unwrapData } = require("../client");
-const { studyIdField, studyOutputFields, studySample } = require("../study-fields");
+const { STUDY_LIST_PARAMS, studyIdField, studyOutputFields, studySample } = require("../study-fields");
 
 const MAX_NAME_SEARCH_PAGES = 10;
+// GET /studies rejects a search term longer than this.
+const MAX_SEARCH_TERM_LENGTH = 200;
 
+// The term only narrows the list; the exact-name check below decides. So it
+// may be any part of the name the API accepts and matches literally: the API
+// reads a backslash as an escape character, so the term is the longest part
+// of the name without one, cut to the length limit.
+const searchTermFor = (name) => {
+  const longest = name.split("\\").reduce((best, part) => (part.trim().length > best.length ? part.trim() : best), "");
+  return longest.slice(0, MAX_SEARCH_TERM_LENGTH).trim();
+};
+
+// The API filters by name (case-insensitive substring) on an indexed column
+// and the summary view leaves out each Audience's Minds, so a large account
+// answers in one small request. The exact-name rule stays here.
 const findByName = async (z, name) => {
   const wanted = name.trim().toLowerCase();
+  const search = searchTermFor(name.trim());
   for (let page = 0; page < MAX_NAME_SEARCH_PAGES; page += 1) {
     const payload = await request(z, {
       method: "GET",
       path: "/studies",
-      params: { limit: PAGE_SIZE, offset: page * PAGE_SIZE },
+      params: { ...STUDY_LIST_PARAMS, ...(search ? { search } : {}), limit: PAGE_SIZE, offset: page * PAGE_SIZE },
     });
     const studies = unwrapData(payload);
     if (!Array.isArray(studies)) throw new Error("Minds returned an invalid Study list.");
