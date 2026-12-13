@@ -5,6 +5,7 @@
 // temp, iterate with condition, limit, offset pagination, request-less
 // output). Contract tests run it against a fake fetch; live-smoke.mjs runs it
 // against production. Make itself remains the authority on IML semantics.
+import { createHash, createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,6 +23,18 @@ const helpers = {
   contains: (text, search) => String(text ?? "").includes(String(search ?? "")),
   encodeURL: (value) => encodeURIComponent(String(value ?? "")),
   substring: (text, start, end) => String(text ?? "").substring(start, end),
+  trim: (value) => (value === undefined || value === null ? "" : String(value).trim()),
+  length: (value) => (value === undefined || value === null ? 0 : value.length),
+  get: (object, path) => String(path).split(".").reduce((value, key) => (value === undefined || value === null ? undefined : value[key]), object),
+  createJSON: (value) => JSON.stringify(value),
+  // sha256(text, [encoding], [key]): an HMAC when a key is given, hex by default.
+  sha256: (text, encoding = "hex", key) =>
+    (key === undefined ? createHash("sha256") : createHmac("sha256", String(key))).update(String(text ?? "")).digest(encoding || "hex"),
+  // Only the Unix-seconds token ("X") is used by this app.
+  formatDate: (date, format) => {
+    if (format !== "X") throw new Error(`formatDate format ${format} is not emulated`);
+    return String(Math.floor(new Date(date).valueOf() / 1000));
+  },
   toCollection: (items, key, value) =>
     Object.fromEntries((items || []).map((entry) => [entry[key], entry[value]])),
   emptyarray: [],
@@ -68,8 +81,8 @@ export class MakeModuleError extends Error {
   }
 }
 
-const errorFor = (base, statusCode, body) => {
-  const config = base.response.error;
+const errorFor = (base, statusCode, body, own) => {
+  const config = own || base.response.error;
   const specific = config[String(statusCode)];
   const context = { statusCode, body };
   return new MakeModuleError(iml((specific && specific.message) || config.message, context), statusCode,
@@ -81,16 +94,18 @@ const errorFor = (base, statusCode, body) => {
  * "connection". Returns { output, requests } where output is a bundle (action)
  * or an array of bundles (search, trigger, RPC).
  */
-export async function runCommunication(api, { parameters = {}, connection = {}, fetch, base = readJson("base.json"), useBase = true }) {
+export async function runCommunication(api, { parameters = {}, connection = {}, fetch, base = readJson("base.json"), useBase = true, now = new Date() }) {
   const steps = Array.isArray(api) ? api : [api];
   const temp = {};
   const requests = [];
   let output;
   for (const step of steps) {
-    const context = () => ({ parameters, connection, temp });
+    const context = () => ({ parameters, connection, temp, now });
     if (step.condition !== undefined && !iml(step.condition, context())) continue;
+    // Top-level temp is evaluated before the step's request, against the temp of earlier steps.
+    if (step.temp) Object.assign(temp, iml(step.temp, context()));
     if (!step.url) {
-      output = iml(step.response.output, context());
+      if (step.response && step.response.output !== undefined) output = iml(step.response.output, context());
       continue;
     }
     const iterateSpec = step.response && step.response.iterate;
@@ -119,7 +134,7 @@ export async function runCommunication(api, { parameters = {}, connection = {}, 
       let body;
       try { body = text ? JSON.parse(text) : undefined; } catch { body = text; }
       const responseContext = { ...pageContext, body, statusCode: response.status, headers: Object.fromEntries(response.headers || []) };
-      if (response.status >= 400) throw errorFor(base, response.status, body);
+      if (response.status >= 400) throw errorFor(base, response.status, body, step.response && step.response.error);
       if (step.response && step.response.temp) Object.assign(temp, iml(step.response.temp, responseContext));
       if (!iterateSpec) {
         if (step.response && step.response.output !== undefined) output = iml(step.response.output, responseContext);

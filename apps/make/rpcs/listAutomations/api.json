@@ -1,0 +1,24 @@
+{
+  "url": "/automations",
+  "method": "GET",
+  "qs": {
+    "limit": 100
+  },
+  "response": {
+    "limit": 300,
+    "iterate": {
+      "container": "{{body.data.automations}}",
+      "condition": "{{item.trigger.kind == 'external'}}"
+    },
+    "output": {
+      "label": "{{item.name}}{{if(item.status == 'active', '', ' (' + item.status + ')')}}",
+      "value": "{{item.id}}"
+    }
+  },
+  "pagination": {
+    "qs": {
+      "offset": "{{(pagination.page - 1) * 100}}"
+    },
+    "condition": "{{length(body.data.automations) == 100}}"
+  }
+}

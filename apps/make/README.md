@@ -15,13 +15,29 @@ The app uses the canonical Minds Study API (`https://getminds.ai/api/v1/studies`
 | List studies (`listStudies`) | Search | `GET /studies`, newest update first |
 | Get a study summary (`getStudySummary`) | Action | `GET /studies/{studyId}/summary` |
 | Preview a research plan (`previewResearchPlan`) | Action | `POST /studies/{studyId}/research-plans/preview` |
+| Run an automation (`runAutomation`) | Action | `POST https://getminds.ai/api/webhooks/automations/{automationId}` (signed) |
+| List automation runs (`listAutomationRuns`) | Search | `GET /automations/{automationId}/runs` |
 | Make an API call (`makeApiCall`) | Universal | any path under `https://getminds.ai/api` |
 
-RPCs `listAudiences` and `listStudies` feed the Audience and Study dropdowns.
+RPCs `listAudiences`, `listStudies` and `listAutomations` feed the Audience, Study and Automation dropdowns. `listAutomations` lists only automations whose trigger is external.
 
-The app deliberately has no deletion, confirmation or execution module. Preview
-a research plan saves a draft and returns its review URL; a person confirms the
-exact draft in Minds before research runs.
+The app deliberately has no deletion or confirmation module and no ad-hoc
+execution. Preview a research plan saves a draft and returns its review URL; a
+person confirms the exact draft in Minds before research runs. Run an automation
+only fires an automation a person already confirmed in Minds, within its
+confirmed limits.
+
+Run an automation signs the request with the automation's signing secret (a
+password parameter that is never sent): `X-Minds-Signature: v1=<hex
+HMAC-SHA256(secret, "<timestamp>.<Idempotency-Key>.<raw body>")>`, with
+`X-Minds-Timestamp` (Unix seconds, 5-minute tolerance) and `Idempotency-Key`
+(mapped, or `make-<sha256(automation ID + "." + body)>`). Request-less steps
+build the timestamp, the exact body (`createJSON`) and the key in `temp` so the
+signature covers the bytes sent. The contract test checks it against the shared
+vector of the webapp's external-trigger test. Before deploying, confirm in Make's
+editor that `formatDate(now, 'X')`, `createJSON`, `sha256(text, 'hex', key)` and
+request-less `temp` steps behave as `scripts/runner.mjs` emulates them, and that
+unfilled item fields are left out of the body.
 
 `GET /studies` is ordered by last update, so Watch new studies is an
 `unordered` date trigger keyed on `createdAt`: Make reads every page (100 per

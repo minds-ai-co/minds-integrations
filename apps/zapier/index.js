@@ -1,11 +1,14 @@
 const authentication = require("./src/authentication");
 const newStudy = require("./src/triggers/new-study");
 const audienceList = require("./src/triggers/audience-list");
+const automationList = require("./src/triggers/automation-list");
 const createStudy = require("./src/creates/create-study");
 const previewResearchPlan = require("./src/creates/preview-research-plan");
+const runAutomation = require("./src/creates/run-automation");
 const findStudy = require("./src/searches/find-study");
 const getStudySummary = require("./src/searches/get-study-summary");
 const getResearchResults = require("./src/searches/get-research-results");
+const findAutomationRun = require("./src/searches/find-automation-run");
 const { addAuthorizationHeader, handleErrors } = require("./src/client");
 
 module.exports = {
@@ -20,15 +23,18 @@ module.exports = {
   triggers: {
     [newStudy.key]: newStudy,
     [audienceList.key]: audienceList,
+    [automationList.key]: automationList,
   },
   searches: {
     [findStudy.key]: findStudy,
     [getStudySummary.key]: getStudySummary,
     [getResearchResults.key]: getResearchResults,
+    [findAutomationRun.key]: findAutomationRun,
   },
   creates: {
     [createStudy.key]: createStudy,
     [previewResearchPlan.key]: previewResearchPlan,
+    [runAutomation.key]: runAutomation,
   },
   searchOrCreates: {
     [findStudy.key]: {

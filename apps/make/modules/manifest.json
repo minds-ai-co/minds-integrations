@@ -40,6 +40,19 @@
     "description": "Drafts a reviewable research plan for a study. Research does not run until someone confirms the plan in Minds."
   },
   {
+    "name": "runAutomation",
+    "typeId": 4,
+    "crud": "create",
+    "label": "Run an automation",
+    "description": "Starts one run of a confirmed Minds automation with an external trigger, on an optional item, within the limits confirmed in Minds."
+  },
+  {
+    "name": "listAutomationRuns",
+    "typeId": 9,
+    "label": "List automation runs",
+    "description": "Returns the runs of a Minds automation, newest first, with their status, skip reason and errors."
+  },
+  {
     "name": "makeApiCall",
     "typeId": 12,
     "label": "Make an API call",

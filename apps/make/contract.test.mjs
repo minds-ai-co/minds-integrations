@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
@@ -19,6 +20,10 @@ const OPERATIONS = new Set([
   "GET /studies/{studyId}",
   "GET /studies/{studyId}/summary",
   "POST /studies/{studyId}/research-plans/preview",
+  "GET /automations",
+  "GET /automations/{automationId}/runs",
+  // The automation's external trigger, authenticated by its signature, not the API key.
+  "POST https://getminds.ai/api/webhooks/automations/{automationId}",
 ]);
 
 const manifest = json("modules/manifest.json");
@@ -108,7 +113,7 @@ test("the connection verifies the key against /auth/me", async () => {
 test("uses only canonical Study API operations", () => {
   const calls = [];
   const collect = (api) => (Array.isArray(api) ? api : [api]).filter(({ url }) => url).forEach(({ method = "GET", url }) => {
-    calls.push(`${method} ${url.replace(/^https:\/\/getminds\.ai\/api\/v1/, "").replace(/\{\{parameters\.studyId\}\}/g, "{studyId}")}`);
+    calls.push(`${method} ${url.replace(/^https:\/\/getminds\.ai\/api\/v1/, "").replace(/\{\{parameters\.studyId\}\}/g, "{studyId}").replace(/\{\{parameters\.automationId\}\}/g, "{automationId}")}`);
   });
   collect(json("connection/api.json"));
   for (const { name } of json("rpcs/manifest.json")) collect(json(`rpcs/${name}/api.json`));
@@ -124,9 +129,10 @@ test("uses only canonical Study API operations", () => {
 
 test("follows Make naming, structure and review rules", () => {
   const names = manifest.map(({ name }) => name);
-  assert.deepEqual(names, ["watchNewStudies", "createStudy", "getStudy", "listStudies", "getStudySummary", "previewResearchPlan", "makeApiCall"]);
+  assert.deepEqual(names, ["watchNewStudies", "createStudy", "getStudy", "listStudies", "getStudySummary", "previewResearchPlan", "runAutomation", "listAutomationRuns", "makeApiCall"]);
   assert.equal(manifest.filter(({ typeId }) => typeId === 12).length, 1, "exactly one universal module");
-  assert.equal(names.some((name) => /delete|run|execute|confirm/i.test(name)), false, "no destructive or execution module");
+  // The only module that starts work fires an automation a person already confirmed in Minds.
+  assert.deepEqual(names.filter((name) => /delete|run|execute|confirm/i.test(name)), ["runAutomation", "listAutomationRuns"]);
   for (const { name, label, description, typeId } of manifest) {
     assert.match(name, /^[a-zA-Z][0-9a-zA-Z]+[0-9a-zA-Z]$/);
     assert.ok([1, 4, 9, 12].includes(typeId));
@@ -138,7 +144,7 @@ test("follows Make naming, structure and review rules", () => {
     assert.deepEqual(files, typeId === 1 ? [...expected.slice(0, 1), "epoch.json", ...expected.slice(1)] : expected);
   }
   // Polling triggers, searches and RPCs need a limit and pagination.
-  for (const name of ["watchNewStudies", "listStudies"]) {
+  for (const name of ["watchNewStudies", "listStudies", "listAutomationRuns"]) {
     assert.equal(module(name).response.limit, "{{parameters.limit}}");
     assert.ok(module(name).pagination.condition);
   }
@@ -152,7 +158,7 @@ test("follows Make naming, structure and review rules", () => {
     assert.ok(rpc.pagination.condition);
   }
   // Get-style modules let users map the ID immediately.
-  for (const name of ["getStudy", "getStudySummary", "previewResearchPlan"]) assert.equal(module(name, "expect.json")[0].mode, "edit");
+  for (const name of ["getStudy", "getStudySummary", "previewResearchPlan", "runAutomation", "listAutomationRuns"]) assert.equal(module(name, "expect.json")[0].mode, "edit");
   assert.match(json("connection/parameters.json")[0].help, /https:\/\/getminds\.ai\/settings\/api-keys/);
   // The universal module only accepts paths on the Minds API host.
   const universal = module("makeApiCall");
@@ -281,4 +287,135 @@ test("Make an API call sends a relative path with the connection's key", async (
   assert.equal(calls[0].path.endsWith("/auth/me"), true);
   assert.equal(calls[0].headers.Authorization, "Bearer minds_test_key");
   assert.equal(output.statusCode, 200);
+});
+
+// Shared vector from the webapp's tests/unit/server/domain/automations/external-trigger.test.ts.
+const VECTOR = {
+  secret: "mwh_test_secret_value_for_signing_only",
+  now: new Date("2026-12-11T12:00:00Z"),
+  timestamp: "1796990400",
+  idempotencyKey: "zap-123",
+  body: '{"item":{"kind":"url","url":"https://example.com/ad.png","label":"Ad 7"}}',
+  signature: "v1=ec7b4da78250c68f404694e259f8d90e4ed8ddb04404696349582bbeb7199bc2",
+};
+const AUTOMATION_ID = "77777777-7777-4777-8777-777777777777";
+const TRIGGER_URL = `https://getminds.ai/api/webhooks/automations/${AUTOMATION_ID}`;
+
+// The trigger as server/domain/automations/external-trigger.ts verifies it.
+const fakeTrigger = (answer = (run) => [202, { data: { run } }]) => {
+  const calls = [];
+  const fetch = async (url, init) => {
+    calls.push({ url, ...init });
+    const reply = (status, body) => ({ status, headers: [], text: async () => JSON.stringify(body) });
+    const key = init.headers["Idempotency-Key"];
+    const timestamp = init.headers["X-Minds-Timestamp"];
+    const expected = `v1=${createHmac("sha256", VECTOR.secret).update(`${timestamp}.${key}.${init.body}`).digest("hex")}`;
+    const presented = String(init.headers["X-Minds-Signature"] || "");
+    const valid = url === TRIGGER_URL && key && presented.length === expected.length && timingSafeEqual(Buffer.from(expected), Buffer.from(presented));
+    if (!valid) return reply(401, { error: true, statusCode: 401, statusMessage: "Invalid trigger signature", message: "Invalid trigger signature", data: { code: "TRIGGER_SIGNATURE_INVALID" } });
+    const body = JSON.parse(init.body);
+    return reply(...answer({ id: "run-1", trigger: "external", revision: 2, status: "queued", skipReason: null, item: body.item ? { kind: body.item.kind, label: body.item.label ?? null } : null, answers: 100, studyRunId: null, evaluation: null, scope: null, error: null, plannedFor: null, startedAt: null, finishedAt: null, createdAt: "2026-12-11T12:00:00.000Z" }));
+  };
+  return { fetch, calls };
+};
+const trigger = (parameters, fake = fakeTrigger(), secret = VECTOR.secret) =>
+  runCommunication(module("runAutomation"), { parameters: { automationId: AUTOMATION_ID, signingSecret: secret, ...parameters }, connection: { apiKey: "minds_test_key" }, fetch: fake.fetch, now: VECTOR.now });
+
+test("Run an automation sends the shared vector's exact signed request", async () => {
+  const fake = fakeTrigger();
+  const { output, requests } = await trigger({ itemKind: "url", itemUrl: "https://example.com/ad.png", itemLabel: "Ad 7", idempotencyKey: "zap-123" }, fake);
+  assert.equal(requests.length, 1, "exactly one request");
+  const [request] = requests;
+  assert.equal(request.method, "POST");
+  assert.equal(request.url, TRIGGER_URL);
+  assert.equal(request.body, VECTOR.body);
+  assert.equal(request.headers["Content-Type"], "application/json");
+  assert.equal(request.headers["Idempotency-Key"], VECTOR.idempotencyKey);
+  assert.equal(request.headers["X-Minds-Timestamp"], VECTOR.timestamp);
+  assert.equal(request.headers["X-Minds-Signature"], VECTOR.signature);
+  assert.equal(JSON.stringify(request).includes(VECTOR.secret), false, "the secret is never sent");
+  assert.equal(output.id, "run-1");
+  assert.equal(output.status, "queued");
+  assert.equal(output.skipped, false);
+  assert.equal(output.automationId, AUTOMATION_ID);
+  assert.equal(output.idempotencyKey, "zap-123");
+  assert.deepEqual(module("runAutomation").at(-1).log.sanitize, ["request.headers.authorization", "request.headers.x-minds-signature"]);
+  const expect = module("runAutomation", "expect.json");
+  assert.equal(expect.find(({ name }) => name === "signingSecret").type, "password");
+  assert.equal(expect.find(({ name }) => name === "automationId").options, "rpc://listAutomations");
+});
+
+test("Run an automation sends each item kind with only its fields and a stable default key", async () => {
+  const cases = [
+    [{ itemKind: "none" }, {}],
+    [{}, {}],
+    [{ itemKind: "text", itemText: "New headline" }, { item: { kind: "text", text: "New headline" } }],
+    [{ itemKind: "url", itemUrl: "https://example.com/page" }, { item: { kind: "url", url: "https://example.com/page" } }],
+    [{ itemKind: "file", itemUrl: "https://cdn.example.com/ad.png", itemName: "ad.png", itemMimeType: "image/png", itemLabel: "Ad" },
+      { item: { kind: "file", url: "https://cdn.example.com/ad.png", name: "ad.png", mimeType: "image/png", label: "Ad" } }],
+  ];
+  for (const [parameters, expected] of cases) {
+    const { requests } = await trigger(parameters);
+    assert.deepEqual(JSON.parse(requests[0].body), expected);
+    const key = requests[0].headers["Idempotency-Key"];
+    const digest = createHash("sha256").update(`${AUTOMATION_ID}.${requests[0].body}`).digest("hex");
+    assert.equal(key, `make-${digest}`, "the default key derives from the automation and the body");
+    assert.equal((await trigger(parameters)).requests[0].headers["Idempotency-Key"], key, "a retry reuses the key");
+  }
+});
+
+test("Run an automation returns limit skips as skipped runs and maps refusals", async () => {
+  const skipped = await trigger({}, fakeTrigger((run) => [202, { data: { run: { ...run, status: "skipped", skipReason: "daily_limit", answers: null } } }]));
+  assert.equal(skipped.output.skipped, true);
+  assert.equal(skipped.output.skipReason, "daily_limit");
+
+  const refusal = async (fake, pattern, statusCode, secret) => {
+    await assert.rejects(trigger({}, fake, secret), (error) => {
+      assert.ok(error instanceof MakeModuleError);
+      assert.equal(error.statusCode, statusCode);
+      assert.equal(error.type, statusCode === 429 ? "RateLimitError" : "DataError");
+      assert.match(error.message, pattern);
+      assert.equal(error.message.includes(VECTOR.secret), false);
+      return true;
+    });
+  };
+  await refusal(fakeTrigger(), /^\[401\] Minds rejected the trigger signature/, 401, "mwh_wrong_secret");
+  await refusal(fakeTrigger(() => [409, { message: "This automation is paused (budget)", data: { code: "AUTOMATION_NOT_ACTIVE", status: "paused", pausedReason: "budget" } }]),
+    /^\[409\] This automation is paused \(budget\)\. Resume it in Minds/, 409);
+  await refusal(fakeTrigger(() => [409, { statusMessage: "This automation is not confirmed yet", data: { code: "CONFIRMATION_REQUIRED" } }]), /^\[409\] This automation is not confirmed yet$/, 409);
+  await refusal(fakeTrigger(() => [409, { message: "Conflict" }]), /^\[409\] Conflict$/, 409);
+  await refusal(fakeTrigger(() => [400, { message: "This automation evaluates the ad: send it as the run's item.", data: { code: "ITEM_REQUIRED" } }]), /^\[400\] Minds refused the item: This automation evaluates the ad/, 400);
+  await refusal(fakeTrigger(() => [413, {}]), /64 KiB/, 413);
+  await refusal(fakeTrigger(() => [429, {}]), /rate limit/, 429);
+});
+
+test("List automations and List automation runs read the automations API", async () => {
+  const calls = [];
+  const runs = Array.from({ length: 105 }, (_unused, index) => ({ id: `run-${index}`, status: index === 1 ? "skipped" : "completed", trigger: "external" }));
+  const fetch = async (url, init) => {
+    const parsed = new URL(url);
+    calls.push({ path: parsed.pathname, query: Object.fromEntries(parsed.searchParams), headers: init.headers });
+    const reply = (status, body) => ({ status, headers: [], text: async () => JSON.stringify(body) });
+    const offset = Number(parsed.searchParams.get("offset") || 0);
+    if (parsed.pathname === "/api/v1/automations") {
+      return reply(200, { data: { total: 3, automations: [
+        { id: "a1", name: "Ads", status: "active", trigger: { kind: "external" } },
+        { id: "a2", name: "Weekly", status: "active", trigger: { kind: "schedule" } },
+        { id: "a3", name: "Pages", status: "paused", trigger: { kind: "external" } },
+      ] } });
+    }
+    if (parsed.pathname === `/api/v1/automations/${AUTOMATION_ID}/runs`) return reply(200, { data: { runs: runs.slice(offset, offset + 100), total: runs.length } });
+    return reply(404, { message: "Automation not found" });
+  };
+  const options = (await run(json("rpcs/listAutomations/api.json"), {}, { fetch })).output;
+  assert.deepEqual(options, [{ label: "Ads", value: "a1" }, { label: "Pages (paused)", value: "a3" }]);
+  assert.equal(calls[0].headers.Authorization, "Bearer minds_test_key");
+
+  calls.length = 0;
+  const latest = await run(module("listAutomationRuns"), { automationId: AUTOMATION_ID, limit: 2 }, { fetch });
+  assert.deepEqual(latest.output.map(({ id, skipped, automationId }) => [id, skipped, automationId]), [["run-0", false, AUTOMATION_ID], ["run-1", true, AUTOMATION_ID]]);
+  assert.equal(calls.length, 1);
+  const one = await run(module("listAutomationRuns"), { automationId: AUTOMATION_ID, runId: "run-103", limit: 10 }, { fetch });
+  assert.deepEqual(one.output.map(({ id }) => id), ["run-103"]);
+  assert.deepEqual(calls.slice(1).map(({ query }) => query.offset ?? "0"), ["0", "100"]);
 });

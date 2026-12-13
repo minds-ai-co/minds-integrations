@@ -8,10 +8,13 @@ The integration uses the canonical Minds Study API (`/api/v1/studies`). The lega
 | --- | --- | --- |
 | Trigger | `new_study` | Fires when a new Study appears in the Minds account. |
 | Trigger (hidden) | `audience_list` | Feeds the Audience dropdown of Create Study. |
+| Trigger (hidden) | `automation_list` | Feeds the Automation dropdowns with automations whose trigger is external. |
 | Action | `create_study` | Creates a Study and optionally attaches existing Audiences. |
+| Action | `run_automation` | Starts one run of a confirmed automation with an external trigger, on an optional item. |
 | Action | `preview_research_plan` | Drafts a reviewable research plan. Nothing runs until someone confirms it in Minds. |
 | Search | `find_study` | Finds a Study by ID or exact name. Also offered as Find or Create Study. |
 | Search | `get_research_results` | Returns only the exact saved draft’s completed durable run, artifacts and calculations; unfinished or partial runs find nothing. |
+| Search | `find_automation_run` | Finds an automation run by ID in its run history (status, skip reason, errors). |
 | Search | `get_study_summary` | Returns the saved aggregate summary; finds nothing until one exists. |
 
 Preview Research Plan returns both the saved draft ID and its review URL. Map the same Study and draft IDs into Get Completed Research Results after a person opens that URL and explicitly confirms the reviewed revision in Minds. The aggregate-summary search is a separate operation and does not establish completion of the imported source event.
@@ -20,7 +23,20 @@ Private version 1.3.0 requires a stable Preview Request Identifier mapped from t
 
 Version 1.3.0 is uploaded privately to the existing app 246865. Native cloud checks passed saved-plan replay, pending deferral and exclusion of unconfirmed results. Full Zap editor acceptance still needs the provider's human sign-in check. Marketplace publication requires three genuine users with live Zaps and provider review; see [the current receipts](../creative-marketplaces/LAUNCH.md).
 
-The integration deliberately does not expose Study deletion or study execution. A user reviews and confirms consequential research work in Minds.
+The integration deliberately does not expose Study deletion or ad-hoc study execution. A user reviews and confirms consequential research work in Minds. Run Automation only fires an automation a person has already confirmed in Minds, within the daily run and monthly response limits confirmed there.
+
+## Run Automation
+
+An automation whose trigger is **External** gets a signing secret, shown once in Minds when it is activated or the secret is rotated. Run Automation sends `POST https://getminds.ai/api/webhooks/automations/{automationId}` with:
+
+- `Idempotency-Key`: the mapped key, or `zapier-<sha256(Zap ID, automation ID, body)>` when none is mapped. The same key returns the same run, so Zapier retries and replays never start a second run. Map a source-event ID when the same item should run again later.
+- `X-Minds-Timestamp`: Unix seconds. Minds refuses signatures more than 5 minutes off.
+- `X-Minds-Signature`: `v1=` + hex HMAC-SHA256 of `"<timestamp>.<Idempotency-Key>.<raw body>"` with the signing secret.
+- Body `{}` or `{ "item": { "kind": "url" | "text" | "file", ... } }`.
+
+The API key is not sent to the trigger, and the secret never leaves Zapier. The action returns the run (`id`, `status`, `skipped`, `skipReason`, ...). A run skipped for the daily or monthly limit is returned with `skipped: true`, not as an error. Errors: 401 the signature was refused (wrong secret, automation not external or deleted, clock skew); 409 the automation is paused or not confirmed; 400 the item does not fit the automation.
+
+The signing test uses the same vector as the webapp's `tests/unit/server/domain/automations/external-trigger.test.ts`.
 
 ## Authentication
 

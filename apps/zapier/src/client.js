@@ -2,9 +2,13 @@ const API_BASE_URL = "https://getminds.ai/api/v1";
 const API_KEY_SETTINGS_URL = "https://getminds.ai/?settings=api";
 const PAGE_SIZE = 100;
 
+// Only Minds API requests carry the API key. The automation trigger is
+// authenticated by its own signature and handles its own errors.
+const isApiRequest = (url) => typeof url === "string" && url.startsWith(`${API_BASE_URL}/`);
+
 const addAuthorizationHeader = (request, _z, bundle) => {
   request.headers = request.headers || {};
-  if (bundle.authData && bundle.authData.apiKey) {
+  if (isApiRequest(request.url) && bundle.authData && bundle.authData.apiKey) {
     request.headers.Authorization = `Bearer ${bundle.authData.apiKey}`;
   }
   request.headers.Accept = "application/json";
@@ -22,6 +26,7 @@ const errorMessage = (response) => {
 // Turns Minds API errors into messages a Zap owner can act on. Runs before
 // zapier-platform-core's automatic throwForStatus.
 const handleErrors = (response, z) => {
+  if (response.request && response.request.url && !isApiRequest(response.request.url)) return response;
   if (response.status === 401) {
     throw new z.errors.Error(
       `Minds rejected the API key. Create a new key in Minds API settings (${API_KEY_SETTINGS_URL}) and reconnect.`,

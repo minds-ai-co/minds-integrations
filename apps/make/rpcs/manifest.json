@@ -1,4 +1,5 @@
 [
   { "name": "listAudiences", "label": "List Audiences" },
-  { "name": "listStudies", "label": "List Studies" }
+  { "name": "listStudies", "label": "List Studies" },
+  { "name": "listAutomations", "label": "List Automations" }
 ]
