@@ -2,6 +2,7 @@
   "url": "https://getminds.ai/api/{{parameters.url}}",
   "method": "{{parameters.method}}",
   "headers": {
+    "Authorization": "Bearer {{connection.apiKey}}",
     "{{...}}": "{{toCollection(parameters.headers, 'key', 'value')}}"
   },
   "qs": {

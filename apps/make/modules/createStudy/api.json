@@ -9,5 +9,8 @@
   },
   "response": {
     "output": "{{body.data}}"
+  },
+  "headers": {
+    "Authorization": "Bearer {{connection.apiKey}}"
   }
 }

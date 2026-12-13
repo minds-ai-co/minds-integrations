@@ -83,7 +83,20 @@ const run = (api, parameters, options = {}) =>
 test("pins the production host, sanitizes authorization and handles errors", () => {
   const base = json("base.json");
   assert.equal(base.baseUrl, API);
-  assert.equal(base.headers.Authorization, "Bearer {{connection.apiKey}}");
+  // The API key is not in the base: the base applies to every request, including
+  // the signed automation trigger, which must never receive it.
+  assert.equal(base.headers.Authorization, undefined);
+  const apiSteps = [];
+  const steps = (api) => (Array.isArray(api) ? api : [api]).filter(({ url }) => url);
+  for (const { name } of json("rpcs/manifest.json")) apiSteps.push(...steps(json(`rpcs/${name}/api.json`)).map((step) => [`rpc ${name}`, step]));
+  for (const { name, typeId } of manifest) {
+    apiSteps.push(...steps(module(name)).map((step) => [name, step]));
+    if (typeId === 1) apiSteps.push(...steps(module(name, "epoch.json")).map((step) => [`${name} epoch`, step]));
+  }
+  for (const [name, step] of apiSteps) {
+    if (/webhooks\/automations/.test(step.url)) assert.equal(JSON.stringify(step).includes("connection.apiKey"), false, `${name} must not send the API key`);
+    else assert.equal(step.headers.Authorization, "Bearer {{connection.apiKey}}", `${name} sends the API key`);
+  }
   assert.deepEqual(base.log.sanitize, ["request.headers.authorization"]);
   assert.ok(base.response.error.message);
   assert.equal(base.response.error["401"].type, "InvalidAccessTokenError");
@@ -287,6 +300,10 @@ test("Make an API call sends a relative path with the connection's key", async (
   assert.equal(calls[0].path.endsWith("/auth/me"), true);
   assert.equal(calls[0].headers.Authorization, "Bearer minds_test_key");
   assert.equal(output.statusCode, 200);
+  // A user's own Authorization header still wins, as before the key left the base.
+  const custom = fakeMinds();
+  await run(module("makeApiCall"), { url: "/v1/auth/me", method: "GET", headers: [{ key: "Authorization", value: "Bearer minds_other" }] }, { fetch: custom.fetch }).catch(() => null);
+  assert.equal(custom.calls[0].headers.Authorization, "Bearer minds_other");
 });
 
 // Shared vector from the webapp's tests/unit/server/domain/automations/external-trigger.test.ts.
@@ -340,6 +357,9 @@ test("Run an automation sends the shared vector's exact signed request", async (
   });
   assert.equal(signature, VECTOR.signature);
   assert.equal(JSON.stringify(request).includes(VECTOR.secret), false, "the secret is never sent");
+  // Neither is the connection's API key: the trigger is authenticated by its signature only.
+  assert.deepEqual(Object.keys(request.headers).filter((name) => /authorization|api-?key/i.test(name)), []);
+  assert.equal(JSON.stringify(request).includes("minds_test_key"), false);
   assert.equal(output.id, "run-1");
   assert.equal(output.status, "queued");
   assert.equal(output.skipped, false);
@@ -349,6 +369,17 @@ test("Run an automation sends the shared vector's exact signed request", async (
   const expect = module("runAutomation", "expect.json");
   assert.equal(expect.find(({ name }) => name === "signingSecret").type, "password");
   assert.equal(expect.find(({ name }) => name === "automationId").options, "rpc://listAutomations");
+});
+
+test("Run an automation trims the signing secret before signing", async () => {
+  const padded = await trigger({ itemKind: "url", itemUrl: "https://example.com/ad.png", itemLabel: "Ad 7", idempotencyKey: "zap-123" }, fakeTrigger(), `  ${VECTOR.secret}\n`);
+  const trimmed = await trigger({ itemKind: "url", itemUrl: "https://example.com/ad.png", itemLabel: "Ad 7", idempotencyKey: "zap-123" });
+  assert.equal(padded.requests[0].headers["X-Minds-Signature"], trimmed.requests[0].headers["X-Minds-Signature"]);
+  assert.equal(padded.output.id, "run-1", "the server-side check accepts it");
+  const signature = iml(module("runAutomation").at(-1).headers["X-Minds-Signature"], {
+    parameters: { signingSecret: ` ${VECTOR.secret} ` }, temp: { timestamp: VECTOR.timestamp, key: VECTOR.idempotencyKey, body: VECTOR.body },
+  });
+  assert.equal(signature, VECTOR.signature);
 });
 
 test("Run an automation sends each item kind with only its non-empty, trimmed fields", async () => {

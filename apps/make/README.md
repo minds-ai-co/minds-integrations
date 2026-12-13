@@ -35,9 +35,13 @@ HMAC-SHA256(secret, "<timestamp>.<Idempotency-Key>.<raw body>")>`, with
 mapped ID `make-<sha256(automation ID . execution ms . body)>`, so every
 execution is its own run). Item fields are trimmed, and empty or other-kind
 fields resolve to `temp.none` (never set) so `createJSON` leaves them out of the
-strict body. Make merges the base headers into this request, so the
-connection's API key is also sent to the trigger URL (same host; the trigger
-ignores it, and logs sanitize it). Request-less steps
+strict body. The API key is sent only to `/api/v1` calls:
+`base.json` has no `Authorization` header (the base applies to every request),
+each API module and RPC sets it, and the trigger request carries none. The
+signing secret is trimmed before signing. Make an API call sends the key to
+whatever path under `https://getminds.ai/api/` the user enters (a user-supplied
+`Authorization` header replaces it); use Run an automation, not Make an API
+call, for the trigger. Request-less steps
 build the timestamp, the exact body (`createJSON`) and the key in `temp` so the
 signature covers the bytes sent. The contract test checks it against the shared
 vector of the webapp's external-trigger test. Before deploying, confirm in Make's
@@ -72,7 +76,7 @@ request) and emits only Studies created after the last run.
 ## Layout
 
 - `app.json`: app name, label, description and theme.
-- `base.json`: base URL, Bearer authorization, error handling, log sanitization.
+- `base.json`: base URL, error handling, log sanitization. Bearer authorization is set per API module and RPC, never on the automation trigger.
 - `connection/`: API-key connection, verified against `GET /auth/me`.
 - `rpcs/`: dynamic dropdown sources.
 - `modules/manifest.json`: module names, types, labels and descriptions;
