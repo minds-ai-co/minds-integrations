@@ -1,0 +1,25 @@
+{
+  "url": "/automations/{{parameters.automationId}}/runs",
+  "method": "GET",
+  "qs": {
+    "limit": 100
+  },
+  "response": {
+    "limit": "{{parameters.limit}}",
+    "iterate": {
+      "container": "{{body.data.runs}}",
+      "condition": "{{ifempty(parameters.runId, item.id) == item.id}}"
+    },
+    "output": {
+      "{{...}}": "{{item}}",
+      "automationId": "{{parameters.automationId}}",
+      "skipped": "{{item.status == 'skipped'}}"
+    }
+  },
+  "pagination": {
+    "qs": {
+      "offset": "{{(pagination.page - 1) * 100}}"
+    },
+    "condition": "{{length(body.data.runs) == 100 && pagination.page <= 10}}"
+  }
+}

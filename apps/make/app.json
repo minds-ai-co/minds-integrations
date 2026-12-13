@@ -1,7 +1,7 @@
 {
   "name": "minds",
   "label": "Minds",
-  "description": "Create Minds Studies, draft research plans for human review and read Study summaries.",
+  "description": "Create Minds Studies, draft research plans for human review, read Study summaries and run confirmed automations.",
   "theme": "#000000",
   "language": "en",
   "countries": [],

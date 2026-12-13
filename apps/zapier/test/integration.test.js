@@ -33,10 +33,10 @@ const fakeZ = (reply) => {
 };
 
 test("defines the bounded Study surface on the canonical API", () => {
-  assert.deepEqual(Object.keys(App.triggers).sort(), ["audience_list", "new_study"]);
+  assert.deepEqual(Object.keys(App.triggers).sort(), ["audience_list", "automation_list", "new_study"]);
   assert.equal(App.triggers.audience_list.display.hidden, true);
-  assert.deepEqual(Object.keys(App.searches).sort(), ["find_study", "get_research_results", "get_study_summary"]);
-  assert.deepEqual(Object.keys(App.creates).sort(), ["create_study", "preview_research_plan"]);
+  assert.deepEqual(Object.keys(App.searches).sort(), ["find_automation_run", "find_study", "get_research_results", "get_study_summary"]);
+  assert.deepEqual(Object.keys(App.creates).sort(), ["create_study", "preview_research_plan", "run_automation"]);
   assert.equal(App.authentication.fields[0].type, "password");
   for (const operation of [
     ...Object.values(App.triggers),

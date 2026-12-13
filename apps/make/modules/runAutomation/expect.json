@@ -1,0 +1,114 @@
+[
+  {
+    "name": "automationId",
+    "type": "select",
+    "label": "Automation ID",
+    "options": "rpc://listAutomations",
+    "required": true,
+    "help": "Select an automation whose trigger is External (Zapier, Make, n8n), or map its ID.",
+    "mode": "edit"
+  },
+  {
+    "name": "signingSecret",
+    "type": "password",
+    "label": "Signing secret",
+    "required": true,
+    "help": "The automation's signing secret (it starts with `mwh_`). Minds shows it once, when the automation is activated or its secret is rotated. Only a signature made with it is sent."
+  },
+  {
+    "name": "itemKind",
+    "type": "select",
+    "label": "Item type",
+    "default": "none",
+    "required": false,
+    "help": "What this run evaluates. Use the type the automation accepts; an automation that needs an item refuses a run without one.",
+    "options": [
+      {
+        "label": "No item",
+        "value": "none"
+      },
+      {
+        "label": "Webpage URL",
+        "value": "url",
+        "nested": [
+          {
+            "name": "itemUrl",
+            "type": "url",
+            "label": "URL",
+            "required": true,
+            "help": "A public http(s) URL, such as a landing page."
+          },
+          {
+            "name": "itemLabel",
+            "type": "text",
+            "label": "Item label",
+            "required": false,
+            "help": "Optional short name shown with the run in Minds, such as \"Ad 7\"."
+          }
+        ]
+      },
+      {
+        "label": "Text",
+        "value": "text",
+        "nested": [
+          {
+            "name": "itemText",
+            "type": "text",
+            "multiline": true,
+            "label": "Text",
+            "required": true,
+            "help": "The text the Minds react to (up to 20,000 characters)."
+          },
+          {
+            "name": "itemLabel",
+            "type": "text",
+            "label": "Item label",
+            "required": false,
+            "help": "Optional short name shown with the run in Minds, such as \"Ad 7\"."
+          }
+        ]
+      },
+      {
+        "label": "File URL",
+        "value": "file",
+        "nested": [
+          {
+            "name": "itemUrl",
+            "type": "url",
+            "label": "File URL",
+            "required": true,
+            "help": "A public https URL of the file, such as an ad image or PDF."
+          },
+          {
+            "name": "itemName",
+            "type": "text",
+            "label": "File name",
+            "required": false
+          },
+          {
+            "name": "itemMimeType",
+            "type": "text",
+            "label": "MIME type",
+            "required": false,
+            "help": "For example image/png."
+          },
+          {
+            "name": "itemLabel",
+            "type": "text",
+            "label": "Item label",
+            "required": false,
+            "help": "Optional short name shown with the run in Minds, such as \"Ad 7\"."
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "idempotencyKey",
+    "type": "text",
+    "label": "Idempotency key",
+    "required": false,
+    "help": "Recommended: a stable ID of the source event, such as a row or record ID. Minds receives its SHA-256 (`make-…`); the same ID always returns the same run, so retried executions never start a second one. Leave empty to start a new run on every execution.",
+    "advanced": true
+  }
+]

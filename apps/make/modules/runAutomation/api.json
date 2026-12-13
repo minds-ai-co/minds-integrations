@@ -1,0 +1,77 @@
+[
+  {
+    "temp": {
+      "timestamp": "{{formatDate(now, 'X')}}",
+      "executedAt": "{{formatDate(now, 'x')}}",
+      "payload": {
+        "item": {
+          "kind": "{{parameters.itemKind}}",
+          "url": "{{if(parameters.itemKind == 'url' || parameters.itemKind == 'file', ifempty(trim(parameters.itemUrl), temp.none), temp.none)}}",
+          "text": "{{if(parameters.itemKind == 'text', ifempty(trim(parameters.itemText), temp.none), temp.none)}}",
+          "name": "{{if(parameters.itemKind == 'file', ifempty(trim(parameters.itemName), temp.none), temp.none)}}",
+          "mimeType": "{{if(parameters.itemKind == 'file', ifempty(trim(parameters.itemMimeType), temp.none), temp.none)}}",
+          "label": "{{if(parameters.itemKind == 'url' || parameters.itemKind == 'text' || parameters.itemKind == 'file', ifempty(trim(parameters.itemLabel), temp.none), temp.none)}}"
+        }
+      }
+    }
+  },
+  {
+    "temp": {
+      "body": "{{if(ifempty(parameters.itemKind, 'none') == 'none', '{}', createJSON(temp.payload))}}"
+    }
+  },
+  {
+    "temp": {
+      "key": "{{'make-' + sha256(ifempty(trim(parameters.idempotencyKey), parameters.automationId + '.' + temp.executedAt + '.' + temp.body))}}"
+    }
+  },
+  {
+    "url": "https://getminds.ai/api/webhooks/automations/{{parameters.automationId}}",
+    "method": "POST",
+    "type": "text",
+    "headers": {
+      "Content-Type": "application/json",
+      "Idempotency-Key": "{{temp.key}}",
+      "X-Minds-Timestamp": "{{temp.timestamp}}",
+      "X-Minds-Signature": "v1={{sha256(temp.timestamp + '.' + temp.key + '.' + temp.body, 'hex', parameters.signingSecret)}}"
+    },
+    "body": "{{temp.body}}",
+    "response": {
+      "output": {
+        "{{...}}": "{{body.data.run}}",
+        "automationId": "{{parameters.automationId}}",
+        "skipped": "{{body.data.run.status == 'skipped'}}",
+        "idempotencyKey": "{{temp.key}}"
+      },
+      "error": {
+        "message": "[{{statusCode}}] {{ifempty(body.message, ifempty(body.statusMessage, 'The Minds trigger refused the run.'))}}",
+        "400": {
+          "type": "DataError",
+          "message": "[400] Minds refused the item: {{ifempty(body.message, ifempty(body.statusMessage, 'invalid request'))}}"
+        },
+        "401": {
+          "type": "DataError",
+          "message": "[401] Minds rejected the trigger signature. Check the signing secret (rotate it in Minds if it was lost), that the automation uses the external trigger and was not deleted."
+        },
+        "409": {
+          "type": "DataError",
+          "message": "[409] {{ifempty(body.message, ifempty(body.statusMessage, 'The automation cannot run now.'))}}{{if(get(body, 'data.code') == 'AUTOMATION_NOT_ACTIVE', '. Resume it in Minds; a budget pause clears when the monthly limit resets or is raised.', '')}}"
+        },
+        "413": {
+          "type": "DataError",
+          "message": "[413] The item is too large for the trigger (64 KiB)."
+        },
+        "429": {
+          "type": "RateLimitError",
+          "message": "[429] Minds rate limit reached. Retry later."
+        }
+      }
+    },
+    "log": {
+      "sanitize": [
+        "request.headers.authorization",
+        "request.headers.x-minds-signature"
+      ]
+    }
+  }
+]

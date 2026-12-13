@@ -1,0 +1,26 @@
+[
+  {
+    "name": "automationId",
+    "type": "select",
+    "label": "Automation ID",
+    "options": "rpc://listAutomations",
+    "required": true,
+    "help": "Select an automation or map its ID.",
+    "mode": "edit"
+  },
+  {
+    "name": "runId",
+    "type": "text",
+    "label": "Run ID",
+    "required": false,
+    "help": "Optional: map the Run ID from Run an automation to return only that run."
+  },
+  {
+    "name": "limit",
+    "type": "uinteger",
+    "label": "Limit",
+    "default": 10,
+    "required": false,
+    "help": "Maximum number of runs to return, newest first."
+  }
+]

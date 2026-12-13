@@ -1,0 +1,20 @@
+[
+  { "name": "id", "type": "text", "label": "Run ID" },
+  { "name": "automationId", "type": "text", "label": "Automation ID" },
+  { "name": "status", "type": "text", "label": "Status" },
+  { "name": "skipped", "type": "boolean", "label": "Skipped" },
+  { "name": "skipReason", "type": "text", "label": "Skip reason" },
+  { "name": "trigger", "type": "text", "label": "Trigger" },
+  { "name": "revision", "type": "uinteger", "label": "Automation revision" },
+  { "name": "answers", "type": "uinteger", "label": "Reserved responses" },
+  { "name": "studyRunId", "type": "text", "label": "Study run ID" },
+  { "name": "item", "type": "collection", "label": "Item", "spec": [
+    { "name": "kind", "type": "text", "label": "Type" },
+    { "name": "label", "type": "text", "label": "Label" }
+  ] },
+  { "name": "error", "type": "text", "label": "Error" },
+  { "name": "plannedFor", "type": "date", "label": "Planned for" },
+  { "name": "createdAt", "type": "date", "label": "Created at" },
+  { "name": "startedAt", "type": "date", "label": "Started at" },
+  { "name": "finishedAt", "type": "date", "label": "Finished at" }
+]
