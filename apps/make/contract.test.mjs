@@ -3,7 +3,7 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
-import { appRoot, MakeModuleError, readJson as json, runCommunication } from "./scripts/runner.mjs";
+import { appRoot, iml, MakeModuleError, readJson as json, runCommunication } from "./scripts/runner.mjs";
 
 const API = "https://getminds.ai/api/v1";
 const STUDY_ID = "943f9d7c-aab6-4a78-ab67-a7827e1358c9";
@@ -330,38 +330,54 @@ test("Run an automation sends the shared vector's exact signed request", async (
   assert.equal(request.url, TRIGGER_URL);
   assert.equal(request.body, VECTOR.body);
   assert.equal(request.headers["Content-Type"], "application/json");
-  assert.equal(request.headers["Idempotency-Key"], VECTOR.idempotencyKey);
+  const key = `make-${createHash("sha256").update(VECTOR.idempotencyKey).digest("hex")}`;
+  assert.equal(request.headers["Idempotency-Key"], key);
   assert.equal(request.headers["X-Minds-Timestamp"], VECTOR.timestamp);
-  assert.equal(request.headers["X-Minds-Signature"], VECTOR.signature);
+  assert.equal(request.headers["X-Minds-Signature"], `v1=${createHmac("sha256", VECTOR.secret).update(`${VECTOR.timestamp}.${key}.${VECTOR.body}`).digest("hex")}`);
+  // The module's own signature expression reproduces the shared vector exactly.
+  const signature = iml(module("runAutomation").at(-1).headers["X-Minds-Signature"], {
+    parameters: { signingSecret: VECTOR.secret }, temp: { timestamp: VECTOR.timestamp, key: VECTOR.idempotencyKey, body: VECTOR.body },
+  });
+  assert.equal(signature, VECTOR.signature);
   assert.equal(JSON.stringify(request).includes(VECTOR.secret), false, "the secret is never sent");
   assert.equal(output.id, "run-1");
   assert.equal(output.status, "queued");
   assert.equal(output.skipped, false);
   assert.equal(output.automationId, AUTOMATION_ID);
-  assert.equal(output.idempotencyKey, "zap-123");
+  assert.equal(output.idempotencyKey, key);
   assert.deepEqual(module("runAutomation").at(-1).log.sanitize, ["request.headers.authorization", "request.headers.x-minds-signature"]);
   const expect = module("runAutomation", "expect.json");
   assert.equal(expect.find(({ name }) => name === "signingSecret").type, "password");
   assert.equal(expect.find(({ name }) => name === "automationId").options, "rpc://listAutomations");
 });
 
-test("Run an automation sends each item kind with only its fields and a stable default key", async () => {
+test("Run an automation sends each item kind with only its non-empty, trimmed fields", async () => {
   const cases = [
     [{ itemKind: "none" }, {}],
     [{}, {}],
-    [{ itemKind: "text", itemText: "New headline" }, { item: { kind: "text", text: "New headline" } }],
-    [{ itemKind: "url", itemUrl: "https://example.com/page" }, { item: { kind: "url", url: "https://example.com/page" } }],
+    [{ itemKind: "text", itemText: " New headline ", itemLabel: "  " }, { item: { kind: "text", text: "New headline" } }],
+    [{ itemKind: "url", itemUrl: " https://example.com/page ", itemLabel: "", itemText: "stale", itemName: "stale" }, { item: { kind: "url", url: "https://example.com/page" } }],
     [{ itemKind: "file", itemUrl: "https://cdn.example.com/ad.png", itemName: "ad.png", itemMimeType: "image/png", itemLabel: "Ad" },
       { item: { kind: "file", url: "https://cdn.example.com/ad.png", name: "ad.png", mimeType: "image/png", label: "Ad" } }],
+    [{ itemKind: "file", itemUrl: "https://cdn.example.com/ad.png", itemName: " ", itemMimeType: "" }, { item: { kind: "file", url: "https://cdn.example.com/ad.png" } }],
   ];
   for (const [parameters, expected] of cases) {
     const { requests } = await trigger(parameters);
     assert.deepEqual(JSON.parse(requests[0].body), expected);
-    const key = requests[0].headers["Idempotency-Key"];
-    const digest = createHash("sha256").update(`${AUTOMATION_ID}.${requests[0].body}`).digest("hex");
-    assert.equal(key, `make-${digest}`, "the default key derives from the automation and the body");
-    assert.equal((await trigger(parameters)).requests[0].headers["Idempotency-Key"], key, "a retry reuses the key");
   }
+});
+
+test("Run an automation hashes a mapped key and starts a fresh run without one", async () => {
+  const keyOf = async (parameters, now = VECTOR.now) =>
+    (await runCommunication(module("runAutomation"), { parameters: { automationId: AUTOMATION_ID, signingSecret: VECTOR.secret, ...parameters }, connection: {}, fetch: fakeTrigger().fetch, now })).requests[0].headers["Idempotency-Key"];
+  const hashed = (value) => `make-${createHash("sha256").update(value).digest("hex")}`;
+  // A mapped ID, even non-ASCII, is sent as its SHA-256: stable across retries and safe in a header.
+  assert.equal(await keyOf({ idempotencyKey: " Zeile-Müller " }), hashed("Zeile-Müller"));
+  assert.equal(await keyOf({ idempotencyKey: "Zeile-Müller" }, new Date("2026-12-12T00:00:00Z")), hashed("Zeile-Müller"));
+  // Without one, each execution (even with no item) is its own run.
+  const first = await keyOf({});
+  assert.equal(first, hashed(`${AUTOMATION_ID}.${VECTOR.now.valueOf()}.{}`));
+  assert.notEqual(await keyOf({}, new Date(VECTOR.now.valueOf() + 1)), first);
 });
 
 test("Run an automation returns limit skips as skipped runs and maps refusals", async () => {
@@ -415,6 +431,7 @@ test("List automations and List automation runs read the automations API", async
   const latest = await run(module("listAutomationRuns"), { automationId: AUTOMATION_ID, limit: 2 }, { fetch });
   assert.deepEqual(latest.output.map(({ id, skipped, automationId }) => [id, skipped, automationId]), [["run-0", false, AUTOMATION_ID], ["run-1", true, AUTOMATION_ID]]);
   assert.equal(calls.length, 1);
+  assert.match(module("listAutomationRuns").pagination.condition, /pagination\.page <= 10/, "an unknown run ID reads at most 10 pages");
   const one = await run(module("listAutomationRuns"), { automationId: AUTOMATION_ID, runId: "run-103", limit: 10 }, { fetch });
   assert.deepEqual(one.output.map(({ id }) => id), ["run-103"]);
   assert.deepEqual(calls.slice(1).map(({ query }) => query.offset ?? "0"), ["0", "100"]);

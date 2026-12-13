@@ -27,7 +27,7 @@ Ad-hoc research never runs from Make. **Preview a research plan** saves a draft 
 
 1. In Minds, create an automation with the **External (Zapier, Make, n8n)** trigger and confirm it. Minds shows its signing secret once; copy it (rotate it in Minds if it is lost).
 2. In Make, add **Run an automation**, select the automation and paste the signing secret.
-3. Choose the item the automation evaluates, if any. Map a stable ID from the source event (a row or record ID) as the idempotency key: the same key always returns the same run, so retries never start a second run.
+3. Choose the item the automation evaluates, if any. Map a stable ID from the source event (a row or record ID) as the idempotency key: the same ID always returns the same run, so retried executions never start a second run. Without one, every execution starts a new run.
 
 The module returns the run. A run skipped because the daily run or monthly response limit is reached is returned with **Skipped** set, not as an error. Errors: 401 the signature was refused (wrong secret, or the automation is not external or was deleted); 409 the automation is paused or not confirmed; 400 the item does not fit the automation.
 

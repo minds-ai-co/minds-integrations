@@ -31,13 +31,20 @@ Run an automation signs the request with the automation's signing secret (a
 password parameter that is never sent): `X-Minds-Signature: v1=<hex
 HMAC-SHA256(secret, "<timestamp>.<Idempotency-Key>.<raw body>")>`, with
 `X-Minds-Timestamp` (Unix seconds, 5-minute tolerance) and `Idempotency-Key`
-(mapped, or `make-<sha256(automation ID + "." + body)>`). Request-less steps
+(`make-<sha256(mapped ID)>`, header-safe and stable across retries; without a
+mapped ID `make-<sha256(automation ID . execution ms . body)>`, so every
+execution is its own run). Item fields are trimmed, and empty or other-kind
+fields resolve to `temp.none` (never set) so `createJSON` leaves them out of the
+strict body. Make merges the base headers into this request, so the
+connection's API key is also sent to the trigger URL (same host; the trigger
+ignores it, and logs sanitize it). Request-less steps
 build the timestamp, the exact body (`createJSON`) and the key in `temp` so the
 signature covers the bytes sent. The contract test checks it against the shared
 vector of the webapp's external-trigger test. Before deploying, confirm in Make's
 editor that `formatDate(now, 'X')`, `createJSON`, `sha256(text, 'hex', key)` and
-request-less `temp` steps behave as `scripts/runner.mjs` emulates them, and that
-unfilled item fields are left out of the body.
+`formatDate(now, 'x')` and request-less `temp` steps behave as
+`scripts/runner.mjs` emulates them, and that unfilled, empty or other-kind item
+fields are left out of the body.
 
 `GET /studies` is ordered by last update, so Watch new studies is an
 `unordered` date trigger keyed on `createdAt`: Make reads every page (100 per

@@ -2,14 +2,15 @@
   {
     "temp": {
       "timestamp": "{{formatDate(now, 'X')}}",
+      "executedAt": "{{formatDate(now, 'x')}}",
       "payload": {
         "item": {
           "kind": "{{parameters.itemKind}}",
-          "url": "{{parameters.itemUrl}}",
-          "text": "{{parameters.itemText}}",
-          "name": "{{parameters.itemName}}",
-          "mimeType": "{{parameters.itemMimeType}}",
-          "label": "{{parameters.itemLabel}}"
+          "url": "{{if(parameters.itemKind == 'url' || parameters.itemKind == 'file', ifempty(trim(parameters.itemUrl), temp.none), temp.none)}}",
+          "text": "{{if(parameters.itemKind == 'text', ifempty(trim(parameters.itemText), temp.none), temp.none)}}",
+          "name": "{{if(parameters.itemKind == 'file', ifempty(trim(parameters.itemName), temp.none), temp.none)}}",
+          "mimeType": "{{if(parameters.itemKind == 'file', ifempty(trim(parameters.itemMimeType), temp.none), temp.none)}}",
+          "label": "{{if(parameters.itemKind == 'url' || parameters.itemKind == 'text' || parameters.itemKind == 'file', ifempty(trim(parameters.itemLabel), temp.none), temp.none)}}"
         }
       }
     }
@@ -21,7 +22,7 @@
   },
   {
     "temp": {
-      "key": "{{ifempty(trim(parameters.idempotencyKey), 'make-' + sha256(parameters.automationId + '.' + temp.body))}}"
+      "key": "{{'make-' + sha256(ifempty(trim(parameters.idempotencyKey), parameters.automationId + '.' + temp.executedAt + '.' + temp.body))}}"
     }
   },
   {

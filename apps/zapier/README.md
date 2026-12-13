@@ -29,7 +29,7 @@ The integration deliberately does not expose Study deletion or ad-hoc study exec
 
 An automation whose trigger is **External** gets a signing secret, shown once in Minds when it is activated or the secret is rotated. Run Automation sends `POST https://getminds.ai/api/webhooks/automations/{automationId}` with:
 
-- `Idempotency-Key`: the mapped key, or `zapier-<sha256(Zap ID, automation ID, body)>` when none is mapped. The same key returns the same run, so Zapier retries and replays never start a second run. Map a source-event ID when the same item should run again later.
+- `Idempotency-Key`: the mapped source-event ID (hashed to `zapier-<sha256>` when it is not printable ASCII or longer than 200 characters). The same key returns the same run, so Zapier retries and replays never start a second run. Without a mapped key every execution starts its own run (`zapier-<random UUID>`): Zapier gives an action no stable event ID, and a key derived from the item would return the first run forever.
 - `X-Minds-Timestamp`: Unix seconds. Minds refuses signatures more than 5 minutes off.
 - `X-Minds-Signature`: `v1=` + hex HMAC-SHA256 of `"<timestamp>.<Idempotency-Key>.<raw body>"` with the signing secret.
 - Body `{}` or `{ "item": { "kind": "url" | "text" | "file", ... } }`.

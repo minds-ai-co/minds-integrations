@@ -1,5 +1,4 @@
 const {
-  MAX_IDEMPOTENCY_KEY_LENGTH,
   TRIGGER_BASE_URL,
   UUID,
   buildItem,
@@ -50,7 +49,6 @@ const refusal = (z, status, body) => {
     );
   }
   if (status === 413) return new z.errors.Error("The item is too large for the trigger (64 KiB).", "PayloadTooLarge", 413);
-  if (status === 429) return new z.errors.ThrottledError("Minds rate limit reached. Zapier will retry.", 60);
   return new z.errors.Error(`Minds trigger error: ${detail || `HTTP ${status}`}`, code || "MindsTriggerError", status);
 };
 
@@ -62,15 +60,7 @@ const perform = async (z, bundle) => {
   if (!secret) throw invalid(z)("Enter the automation's signing secret.");
   const item = buildItem(input, invalid(z));
   const rawBody = JSON.stringify(item ? { item } : {});
-  const idempotencyKey = idempotencyKeyFor({
-    mapped: input.idempotencyKey,
-    zapId: bundle.meta && bundle.meta.zap && bundle.meta.zap.id,
-    automationId,
-    rawBody,
-  });
-  if (idempotencyKey.length > MAX_IDEMPOTENCY_KEY_LENGTH) {
-    throw invalid(z)(`The Idempotency Key can have at most ${MAX_IDEMPOTENCY_KEY_LENGTH} characters.`);
-  }
+  const idempotencyKey = idempotencyKeyFor({ mapped: input.idempotencyKey });
   const timestamp = Math.floor(Date.now() / 1000);
   const response = await z.request({
     method: "POST",
@@ -83,6 +73,9 @@ const perform = async (z, bundle) => {
       "X-Minds-Signature": signTriggerRequest(secret, timestamp, idempotencyKey, rawBody),
     },
     body: rawBody,
+    // The body is user content and must go out byte for byte: no app request
+    // template merge and no {{curly}} scan (z.request refuses "{{bundle.…}}" text).
+    merge: false,
     skipThrowForStatus: true,
   });
   const body = response.data || response.json;
@@ -157,7 +150,7 @@ module.exports = {
         type: "string",
         required: false,
         helpText:
-          "Optional stable ID of the source event, such as a row or record ID (up to 200 characters). The same key always returns the same run. Leave empty to derive one from this Zap, the automation and the item: the same item then starts only one run, so map an ID when the same item should run again.",
+          "Recommended: a stable ID of the source event, such as a row or record ID. The same key always returns the same run, so Zapier retries and replays never start a second one. Leave empty to start a new run on every execution.",
       },
     ],
     sample: { ...runSample, idempotencyKey: "row-42" },

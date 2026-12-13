@@ -77,6 +77,7 @@ test("posts the vector's exact request and returns the run", async () => {
   assert.equal(call.headers["X-Minds-Signature"], VECTOR.signature);
   assert.equal(call.headers["Content-Type"], "application/json");
   assert.equal(call.skipThrowForStatus, true);
+  assert.equal(call.merge, false, "the body is sent byte for byte, without the {{curly}} scan");
   // The secret itself is never sent.
   assert.equal(JSON.stringify(call).includes(VECTOR.secret), false);
   assert.deepEqual(
@@ -121,19 +122,24 @@ test("builds each item kind and sends only its fields", async () => {
   await assert.rejects(runAction({ automationId: ID, signingSecret: " " }, () => assert.fail("no request")), /signing secret/);
 });
 
-test("derives a stable idempotency key when none is mapped", async () => {
-  const input = { automationId: ID, signingSecret: VECTOR.secret, itemKind: "text", itemText: "Hello" };
-  const first = await runAction(input, () => response(202, { data: { run: runView() } }));
-  const again = await runAction(input, () => response(202, { data: { run: runView() } }));
-  const other = await runAction({ ...input, itemText: "Bye" }, () => response(202, { data: { run: runView() } }));
-  const otherZap = await runAction(input, () => response(202, { data: { run: runView() } }), { zap: { id: "zap-2" } });
-  const key = first.z.calls[0].headers["Idempotency-Key"];
-  const expected = crypto.createHash("sha256").update(`zap-1\n${ID}\n{"item":{"kind":"text","text":"Hello"}}`).digest("hex");
-  assert.equal(key, `zapier-${expected}`);
-  assert.equal(again.z.calls[0].headers["Idempotency-Key"], key);
-  assert.notEqual(other.z.calls[0].headers["Idempotency-Key"], key);
-  assert.notEqual(otherZap.z.calls[0].headers["Idempotency-Key"], key);
-  await assert.rejects(runAction({ ...input, idempotencyKey: "x".repeat(201) }, () => assert.fail("no request")), /200 characters/);
+test("uses a mapped key, hashes unsafe ones, and starts a fresh run when none is mapped", async () => {
+  const input = { automationId: ID, signingSecret: VECTOR.secret };
+  const ok = () => response(202, { data: { run: runView() } });
+  // Two executions without a key, even with no item, are two runs.
+  const first = (await runAction(input, ok)).z.calls[0].headers["Idempotency-Key"];
+  const second = (await runAction(input, ok)).z.calls[0].headers["Idempotency-Key"];
+  assert.match(first, /^zapier-[0-9a-f-]{36}$/);
+  assert.notEqual(first, second);
+  // A mapped key is trimmed and reused as is, so retries converge.
+  assert.equal((await runAction({ ...input, idempotencyKey: "  row-42 " }, ok)).z.calls[0].headers["Idempotency-Key"], "row-42");
+  // Non-ASCII or over-long keys are hashed: header values are read as latin1, so the signature would not match.
+  const hashed = (value) => `zapier-${crypto.createHash("sha256").update(value).digest("hex")}`;
+  for (const value of ["Zeile-Müller", "x".repeat(201)]) {
+    const { z } = await runAction({ ...input, idempotencyKey: value }, ok);
+    const key = z.calls[0].headers["Idempotency-Key"];
+    assert.equal(key, hashed(value));
+    assert.equal(z.calls[0].headers["X-Minds-Signature"], signTriggerRequest(VECTOR.secret, VECTOR.timestamp, key, z.calls[0].body));
+  }
 });
 
 test("reports limit skips as skipped runs, not errors", async () => {
@@ -155,6 +161,7 @@ test("maps the trigger's refusals by status and data.code, without the secret", 
     [400, { message: "The body must be JSON", data: { code: "TRIGGER_BODY_INVALID" } }, "InvalidItem", /body must be JSON/],
     [413, { message: "Trigger payload is too large" }, "PayloadTooLarge", /64 KiB/],
     [500, null, "MindsTriggerError", /HTTP 500/],
+    [502, undefined, "MindsTriggerError", /HTTP 502/],
     [409, "not json", "MindsTriggerError", /HTTP 409/],
   ];
   for (const [status, body, code, pattern] of cases) {

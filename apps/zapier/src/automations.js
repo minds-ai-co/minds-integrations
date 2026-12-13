@@ -46,16 +46,21 @@ const buildItem = (input, fail) => {
   return item;
 };
 
+const PRINTABLE_ASCII = /^[\x20-\x7e]+$/;
+
 /**
- * A mapped key wins. Otherwise the key is derived from the Zap, the
- * automation and the exact body, so a replayed or retried step converges on
- * the same run.
+ * A mapped key wins: the same source event always returns the same run. A key
+ * that is not printable ASCII (HTTP header values are read as latin1, so the
+ * signature would not match) or too long is replaced by its SHA-256. Without
+ * a mapped key each execution gets a fresh key and starts its own run: Zapier
+ * gives an action no stable event ID, and a key derived from the item alone
+ * would silently return the first run forever (always, for "No item").
  */
-const idempotencyKeyFor = ({ mapped, zapId, automationId, rawBody }) => {
+const idempotencyKeyFor = ({ mapped, randomId = crypto.randomUUID }) => {
   const key = text(mapped);
-  if (key) return key;
-  const digest = crypto.createHash("sha256").update(`${zapId || ""}\n${automationId}\n${rawBody}`).digest("hex");
-  return `zapier-${digest}`;
+  if (!key) return `zapier-${randomId()}`;
+  if (PRINTABLE_ASCII.test(key) && key.length <= MAX_IDEMPOTENCY_KEY_LENGTH) return key;
+  return `zapier-${crypto.createHash("sha256").update(key).digest("hex")}`;
 };
 
 const errorCode = (body) => {

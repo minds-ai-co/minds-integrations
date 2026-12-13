@@ -20,6 +20,6 @@
     "qs": {
       "offset": "{{(pagination.page - 1) * 100}}"
     },
-    "condition": "{{length(body.data.runs) == 100}}"
+    "condition": "{{length(body.data.runs) == 100 && pagination.page <= 10}}"
   }
 }

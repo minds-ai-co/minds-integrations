@@ -30,10 +30,11 @@ const helpers = {
   // sha256(text, [encoding], [key]): an HMAC when a key is given, hex by default.
   sha256: (text, encoding = "hex", key) =>
     (key === undefined ? createHash("sha256") : createHmac("sha256", String(key))).update(String(text ?? "")).digest(encoding || "hex"),
-  // Only the Unix-seconds token ("X") is used by this app.
+  // Only the Unix-seconds ("X") and Unix-milliseconds ("x") tokens are used by this app.
   formatDate: (date, format) => {
-    if (format !== "X") throw new Error(`formatDate format ${format} is not emulated`);
-    return String(Math.floor(new Date(date).valueOf() / 1000));
+    if (format === "X") return String(Math.floor(new Date(date).valueOf() / 1000));
+    if (format === "x") return String(new Date(date).valueOf());
+    throw new Error(`formatDate format ${format} is not emulated`);
   },
   toCollection: (items, key, value) =>
     Object.fromEntries((items || []).map((entry) => [entry[key], entry[value]])),
