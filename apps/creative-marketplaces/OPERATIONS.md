@@ -32,7 +32,7 @@ All checks of a Figma file are questions in one Study, named after the file. The
 
 The request ID is saved before the question is asked. A retry repeats it and cannot ask or charge twice. Reopening the plugin on the same selection reads the saved answer. The images are named like the answer options (`Design A` to `Design D`), and that name reaches the forecast. The score appears as soon as the run links an answer, and the comments follow.
 
-The result shows the number of Minds under the Audience name. The score out of five uses the completed run's rating counts for that Audience. A horizontal bar fills in proportion to the displayed score. A short paragraph below it shows the summary or, when absent, the key finding. The panel labels forecasts as projected and keeps older text-only findings readable without assigning them a score.
+The result shows the number of Minds under the Audience name. The score out of five uses the completed run's rating counts for that Audience. A horizontal bar fills in proportion to the displayed score. A short paragraph below it shows the summary or, when absent, the key finding. Up to three comments follow. The panel labels forecasts as projected and shows no score when the saved answer does not match the question.
 
 The matching creative bridge must offer `/check` and `/study-audience` and accept JPEG uploads before using this plugin with real accounts. The regular bundle connects to the configured gateway. For offline verification, the Chromium test runs both compiled Figma scripts with a simulated editor and API.
 
