@@ -68,7 +68,8 @@ test('a design check asks one fixed question whose options carry the names of th
   assert.deepEqual(calls.map(call => call.url), [`/api/v1/studies/${studyId}/runs`]);
   assert.deepEqual(JSON.parse(calls[0].request.body), {
     question: 'Which design do you prefer?',
-    response: { type: 'categorical', categoricalOptions: ['Design A', 'Design B'], maxSelections: 1 },
+    // The Study API rejects maxSelections on a single choice.
+    response: { type: 'categorical', categoricalOptions: ['Design A', 'Design B'] },
     attachments: [{ ...design, name: 'Design A' }, { ...design, type: 'image/jpeg', name: 'Design B' }],
     audienceIds: [audienceId], clientRequestId: draftPlanId,
   });

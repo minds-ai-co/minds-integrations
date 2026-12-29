@@ -47,7 +47,7 @@ export function designCheck(count) {
     ? { question: 'How would you rate your first impression of this design?',
       response: { type: 'scale', scaleRange: [1, 5], scaleAnchors: { low: 'Very poor', high: 'Excellent' } } }
     : { question: 'Which design do you prefer?',
-      response: { type: 'categorical', categoricalOptions: Array.from({ length: count }, (_, i) => designName(i)), maxSelections: 1 } };
+      response: { type: 'categorical', categoricalOptions: Array.from({ length: count }, (_, i) => designName(i)) } };
 }
 
 export function previewBody(input) {
