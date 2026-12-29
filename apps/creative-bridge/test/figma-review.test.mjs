@@ -30,7 +30,7 @@ test('the first reviewable Audience can follow public results and unfinished ros
 
 test('forecasts use the roster and preserve option order when rounding, independent of comments', () => {
   const people = minds.slice(0, 3);
-  const body = predictionInput([png, png, png], audience, people);
+  const body = predictionInput([[png], [png], [png]], audience, people);
   assert.equal(body.syntheticRosterN, 4);
   assert.deepEqual(body.audience.cohortProfile.distributions[0].values.map(v => v.count), [1, 3]);
   assert.deepEqual(body.questions[0].mediaIds, ['A', 'B', 'C']);
@@ -46,7 +46,7 @@ test('forecasts use the roster and preserve option order when rounding, independ
 });
 
 test('one frame uses a five-point expectation and never invents missing comments', () => {
-  const body = predictionInput([png], audience, []);
+  const body = predictionInput([[png]], audience, []);
   assert.ok(!body.initialRespondents);
   const review = reviewResult(prediction(body, [0, 0, 0, 0.8, 0.2]), body, []);
   assert.equal(review.rating.average, 4.2);
@@ -57,9 +57,9 @@ test('local gateway refuses write routes, arbitrary question overrides and unsha
   const review = createFigmaReview({ predict: assert.fail, portrait: assert.fail });
   const call = (path, input) => review({ path, req: { method: 'POST' }, bytes: () => Buffer.from(JSON.stringify(input)),
     upstream: async () => ({ data: { ...audience, currentMemberRole: 'public_viewer' } }) });
-  const input = { audienceId: audience.id, images: [png] };
+  const input = { audienceId: audience.id, images: [[png]] };
   for (const path of ['/study', '/confirm', '/preview', '/upload', '/figma-feedback']) await assert.rejects(call(path, input), { status: 404 });
-  for (const override of [{ text: 'override' }, { images: [] }, { images: Array(5).fill(png) }, { images: ['https://example.com'] }]) {
+  for (const override of [{ text: 'override' }, { images: [] }, { images: Array(5).fill([png]) }, { images: [['https://example.com']] }, { images: [png] }, { images: [[]] }, { images: [Array(7).fill(png)] }]) {
     await assert.rejects(call('/review', { ...input, ...override }), { status: 400 });
   }
   await assert.rejects(call('/review', input), { status: 403 });
@@ -96,10 +96,10 @@ test('guest reviews accept only frames and a known preset without account or por
   } });
   const guest = input => review({ path: '/sample-review', req: { method: 'POST' }, upstream: assert.fail,
     bytes: () => Buffer.from(JSON.stringify(input)) });
-  const images = [png, png];
+  const images = [[png], [png]];
   for (const extra of [{ audienceId: audience.id }, { audienceId: 'sample' }, { questions: [] }, { respondents: [] },
     { presetId: undefined }, { presetId: 'constructor' }, { presetId: audience.id }, { presetId: ['gen-z'] },
-    { images: [] }, { images: ['https://example.com/image'] }, { images: Array(5).fill(png) }]) {
+    { images: [] }, { images: [['https://example.com/image']] }, { images: Array(5).fill([png]) }]) {
     await assert.rejects(guest({ images, presetId: 'gen-z', ...extra }), { status: 400 });
   }
   assert.equal(calls.length, 0);
@@ -127,7 +127,7 @@ test('guest reviews accept only frames and a known preset without account or por
 
 test('complete guest ratings use the visible votes, while incomplete samples stay explicitly projected', () => {
   const sample = minds.slice(0, 3);
-  const body = predictionInput([png], { ...audience, minds: sample }, sample);
+  const body = predictionInput([[png]], { ...audience, minds: sample }, sample);
   const result = { ...prediction(body, [0, 0, 0.7, 0.3, 0]), initialReplies: [4, '3', 4].map((value, i) => ({
     id: 'm' + i, questionId: 'q1', compatible: true, outcome: { kind: 'scale', value }, answer: 'I noticed the typography.'
   })) };
@@ -148,7 +148,7 @@ test('sample reviews share the local admission window and cannot run in parallel
   const review = createFigmaReview({ now: () => now, portrait: assert.fail,
     predict: async body => { await held; return prediction(body, [0, 0, 1, 0, 0]); } });
   const guest = () => review({ path: '/sample-review', req: { method: 'POST' },
-    bytes: async () => Buffer.from(JSON.stringify({ presetId: 'designers', images: [png] })) });
+    bytes: async () => Buffer.from(JSON.stringify({ presetId: 'designers', images: [[png]] })) });
   const first = guest();
   await assert.rejects(guest(), { status: 429 });
   release();
@@ -157,4 +157,24 @@ test('sample reviews share the local admission window and cannot run in parallel
   await assert.rejects(guest(), { status: 429 });
   now = 60000;
   assert.equal((await guest()).rating.average, 3);
+});
+
+test('a long page stays one option with ordered parts, and only real PNG or JPEG exports pass', async () => {
+  // Header-only JPEG: start, frame header with height and width, padding, end.
+  const jpeg = (width, height) => {
+    const frame = Buffer.from('ffc0001108000000000301220002110103110100', 'hex');
+    frame.writeUInt16BE(height, 5);
+    frame.writeUInt16BE(width, 7);
+    return Buffer.concat([Buffer.from('ffd8', 'hex'), frame, Buffer.alloc(40), Buffer.from('ffd9', 'hex')]).toString('base64');
+  };
+  let body;
+  const review = createFigmaReview({ portrait: assert.fail, predict: async input => { body = input; return prediction(input, [0.7, 0.3]); } });
+  const guest = images => review({ path: '/sample-review', req: { method: 'POST' }, bytes: () => Buffer.from(JSON.stringify({ presetId: 'gen-z', images })) });
+  const result = await guest([[jpeg(1440, 1298), jpeg(1440, 1298)], [png]]);
+  assert.deepEqual(body.media.map(item => [item.id, item.mimeType]), [['A1', 'image/jpeg'], ['A2', 'image/jpeg'], ['B', 'image/png']]);
+  assert.match(body.media[1].description, /^Design A, part 2 of 2/);
+  assert.deepEqual(body.questions[0].mediaIds, ['A1', 'A2', 'B']);
+  assert.deepEqual(body.questions[0].responseContract.options, ['A', 'B']);
+  assert.deepEqual(result.preferences, [70, 30]);
+  for (const bad of [jpeg(1600, 900), jpeg(900, 1600), jpeg(0, 900)]) await assert.rejects(guest([[bad]]), { status: 400 });
 });

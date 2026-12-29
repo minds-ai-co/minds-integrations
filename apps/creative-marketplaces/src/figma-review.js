@@ -7,7 +7,7 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const usable = row => row.mindCount > 0 && row.ready !== false;
 const fingerprint = frames => digest(JSON.stringify(frames.map(frame => [frame.nodeId, frame.preview])));
 
-export function createLocalReview({ host, wait = pause, portraits = {} }) {
+export function createLocalReview({ host, wait = pause, portraits = {}, split = async preview => [preview] }) {
   const { state, readSelection: readFrames, chooseAudience: choose } = createFigmaSelection(host, presets);
   const connecting = ref(false);
   const refreshing = ref(false);
@@ -101,7 +101,7 @@ export function createLocalReview({ host, wait = pause, portraits = {} }) {
             state.connected = true;
             creating.value = createAudience;
             switchAccount = false;
-            state.review = null;
+            // Keep the sample result readable. Only another click evaluates with the new Audience.
             showAudiences(page);
             return;
           }
@@ -118,7 +118,8 @@ export function createLocalReview({ host, wait = pause, portraits = {} }) {
     });
   }
   function evaluate() {
-    if (!state.audienceId || !state.frames.length || state.review) return;
+    const sample = state.connected && state.review?.sample ? state.review : null;
+    if (!state.audienceId || !state.frames.length || (state.review && !sample)) return;
     return run(async () => {
       creating.value = false;
       const frames = state.frames;
@@ -134,7 +135,7 @@ export function createLocalReview({ host, wait = pause, portraits = {} }) {
       state.review = { frames, audience };
       state.progress = frames.length === 1 ? 'Evaluating design…' : 'Comparing designs…';
       try {
-        const images = frames.map(f => f.preview.split(',')[1]);
+        const images = await Promise.all(frames.map(async f => (await split(f.preview)).map(part => part.split(',')[1])));
         const result = state.connected
           ? await call('review', JSON.stringify({ audienceId: audience.id, images }))
           : await call('sample-review', JSON.stringify({ presetId: audience.id, images }));
@@ -142,7 +143,7 @@ export function createLocalReview({ host, wait = pause, portraits = {} }) {
         if (!state.connected) {
           // A guest result lives only in this open panel, never in the account cache.
           const replies = result.replies.map(r => ({ ...r, imageUrl: portraits[r.mindId] }));
-          state.review = { ...result, replies, frames };
+          state.review = { ...result, replies, frames, sample: true };
           return;
         }
         state.review = { ...result, frames };
@@ -152,7 +153,7 @@ export function createLocalReview({ host, wait = pause, portraits = {} }) {
         });
         if (frames !== state.frames) state.review = null;
       } catch (error) {
-        state.review = null;
+        state.review = frames === state.frames ? sample : null;
         if (state.connected && error.status === 409) {
           audience.ready = false;
           showAudiences({ audiences: state.audiences, next });
