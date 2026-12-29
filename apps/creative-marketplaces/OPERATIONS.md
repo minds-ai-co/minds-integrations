@@ -30,7 +30,7 @@ The signed-in Figma panel shows one to four selected frames and one Audience. **
 
 All checks of a Figma file are questions in one Study, named after the file. The file stores only a random ID. The Study ID and the last check of each selection stay in the person's Figma client storage, so a colleague gets their own Study. A duplicated file keeps the random ID and therefore the same Study. If the Study was deleted or closed to the person, the next check creates a new one. A temporary failure never does.
 
-The request ID is saved before the question is asked. A retry repeats it and cannot ask or charge twice. Reopening the plugin on the same selection reads the saved answer. The images are named like the answer options (`Design A` to `Design D`), and that name reaches the forecast. The score appears as soon as the run links an answer, and the comments follow.
+The request ID is saved before the question is asked. A retry repeats it and cannot ask or charge twice. Reopening the plugin on the same selection reads the saved answer. The images are named like the answer options (`Design A` to `Design D`), and that name reaches the forecast. The score appears as soon as the run links an answer. The panel is usable from then on, while the comments follow.
 
 The result shows the number of Minds under the Audience name. The score out of five uses the completed run's rating counts for that Audience. A horizontal bar fills in proportion to the displayed score. A short paragraph below it shows the summary or, when absent, the key finding. Up to three comments follow. The panel labels forecasts as projected and shows no score when the saved answer does not match the question.
 

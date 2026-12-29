@@ -3,7 +3,7 @@ import { readFile, mkdir } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { designCheck } from '@minds/creative-review';
-import { reviewFixture, second, keyFinding, summary } from '../test/figma-fixture.mjs';
+import { reviewFixture, sampleResponse, second, keyFinding, summary } from '../test/figma-fixture.mjs';
 
 const designQuestion = designCheck(1).question;
 const html = await readFile(new URL('../dist/figma/ui.html', import.meta.url), 'utf8');
@@ -15,7 +15,8 @@ try {
   const page = await browser.newPage({ viewport: { width: 380, height: 520 }, deviceScaleFactor: 2 });
   page.setDefaultTimeout(6000);
   const errors = [];
-  const { calls, reply } = reviewFixture();
+  const config = {};
+  const { calls, reply } = reviewFixture(config);
   page.on('pageerror', error => { errors.push(error.message); console.error(error.message); });
   await page.route('**/*', async route => {
     const request = route.request(), url = new URL(request.url());
@@ -133,7 +134,17 @@ try {
   await page.evaluate(() => window.select('FRAME', 'FRAME'));
   await panel.getByRole('button', { name: 'Compare designs' }).waitFor();
   await page.screenshot({ path: resolve(directory, 'compare-ready.png'), animations: 'disabled' });
+  const early = sampleResponse(second.id, 2);
+  early.audiences[0].answers = []; early.summary = early.keyFinding = '';
+  config.answers = [{ status: 'running', output: early }];
   await panel.getByRole('button', { name: 'Compare designs' }).click();
+  // The preferences come first, and the panel can already be left.
+  await panel.getByText('Collecting comments…').waitFor();
+  await panel.getByText('67%', { exact: true }).waitFor();
+  assert.ok(await panel.getByRole('button', { name: 'Back to selection' }).isEnabled());
+  await page.screenshot({ path: resolve(directory, 'collecting-comments.png'), animations: 'disabled' });
+  await panel.getByText(summary).waitFor();
+  assert.equal(await panel.getByText('Collecting comments…').count(), 0);
   await panel.getByText('67%', { exact: true }).waitFor();
   await panel.getByText('Projected preferences').waitFor();
   assert.equal(asked().length, 2);

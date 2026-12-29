@@ -124,15 +124,71 @@ test('a lost response is recovered without asking again, even after switching fr
   assert.equal(flow.state.review, null);
 });
 
-test('the score appears before the comments are finished', async t => {
-  const seen = [];
-  const early = sampleResponse(first.id);
-  early.audiences[0].answers = []; early.summary = early.keyFinding = '';
-  const { flow } = await setup(t, { answers: [{ status: 'queued', output: null }, { status: 'running', output: early }],
-    onWait: flow => seen.push([flow.state.review.rating?.average ?? null, flow.state.progress]) });
+const early = () => {
+  const output = sampleResponse(first.id);
+  output.audiences[0].answers = []; output.summary = output.keyFinding = '';
+  return output;
+};
+const settled = () => new Promise(resolve => setTimeout(resolve, 5));
+// Holds the plugin at each wait until the test lets it go on.
+function gate() {
+  let release = () => {};
+  return { onWait: () => new Promise(resolve => { release = resolve; }), next: async () => { release(); await settled(); } };
+}
+
+test('the score is shown and the panel is free while comments still arrive', async t => {
+  const { onWait, next } = gate();
+  const { flow } = await setup(t, { onWait, answers: [{ status: 'running', output: early() }, { status: 'running', output: early() }] });
   await flow.evaluate();
-  assert.deepEqual(seen, [[null, 'Reviewing your design…'], [3.7, 'Collecting comments…']]);
+  assert.equal(flow.state.review.rating.average, 3.7);
+  assert.deepEqual([flow.state.busy, flow.state.review.pending, flow.state.resume], [false, true, false]);
+  await next();
+  assert.ok(flow.state.review.pending);
+  await next();
+  assert.equal(flow.state.review.pending, false);
   assert.equal(flow.state.review.findings[0].summary, summary);
+  assert.equal(flow.state.review.replies.length, 1);
+});
+
+test('going back ends the wait for comments and a new check is not affected by the old one', async t => {
+  const { onWait, next } = gate();
+  const { flow, requests } = await setup(t, { onWait, answers: [{ status: 'running', output: early() }] });
+  await flow.evaluate();
+  await flow.reset();
+  assert.equal(flow.state.review, null);
+  const reads = requests('check', false).length;
+  await next();
+  assert.equal(requests('check', false).length, reads);
+  await flow.evaluate();
+  assert.equal(requests('check').length, 2);
+  assert.equal(flow.state.review.findings[0].summary, summary);
+});
+
+test('comments that fail for good leave the score without another check', async t => {
+  const { onWait, next } = gate();
+  const { flow } = await setup(t, { onWait, answers: [{ status: 'running', output: early() }, { status: 'failed', output: null }] });
+  await flow.evaluate();
+  await next();
+  assert.equal(flow.state.review.rating.average, 3.7);
+  assert.match(flow.state.error, /comments could not be completed/);
+  assert.deepEqual([flow.state.resume, flow.state.review.pending], [false, false]);
+});
+
+test('a lost connection while comments arrive keeps the score and can be continued', async t => {
+  const { onWait, next } = gate();
+  let offline = false;
+  const { flow, requests } = await setup(t, { onWait, answers: [{ status: 'running', output: early() }], refuse: () => offline && 503 });
+  await flow.evaluate();
+  offline = true;
+  await next();
+  assert.equal(flow.state.review.rating.average, 3.7);
+  assert.ok(flow.state.resume);
+  await flow.check();
+  assert.equal(flow.state.review.rating.average, 3.7);
+  offline = false;
+  await flow.check();
+  assert.equal(flow.state.review.findings[0].summary, summary);
+  assert.equal(requests('check').length, 1);
 });
 
 test('reopening shows the last check of this selection without asking anything', async t => {

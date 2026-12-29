@@ -135,7 +135,6 @@ export function createFigmaStudy({ gatewayUrl, host, wait = pause, now = Date.no
         state.resume = false;
         throw new Error(planLimit ? 'Your study allowance has been reached.' : 'This check did not finish.');
       }
-      // The score can be ready before the comments.
       const result = checkResult(output, saved.audienceId);
       if (result) Object.assign(state.review, result);
       if (status === 'completed') {
@@ -143,10 +142,41 @@ export function createFigmaStudy({ gatewayUrl, host, wait = pause, now = Date.no
         if (!result) throw new Error('Open this Study in Minds to see its result.');
         return;
       }
-      if (result) state.progress = 'Collecting comments…';
+      if (result) {
+        void collectComments(state.review, saved);
+        return;
+      }
       await wait(3000);
     }
     state.error = 'Your check is still running.';
+  }
+  // The score is ready before the comments. The panel stays usable while they arrive,
+  // and going back or starting another check ends this read.
+  async function collectComments(review, { studyId, requestId, audienceId }) {
+    review.pending = true;
+    state.resume = false;
+    const current = () => state.review === review;
+    try {
+      for (const deadline = now() + 10 * 60 * 1000; now() < deadline;) {
+        await wait(3000);
+        if (!current()) return;
+        const { status, output } = unwrap(await client.check(studyId, requestId));
+        if (!current()) return;
+        const result = checkResult(output, audienceId);
+        if (result) Object.assign(review, result);
+        if (status === 'completed') return;
+        if (['failed', 'cancelled'].includes(status)) {
+          state.error = 'The comments could not be completed.';
+          return;
+        }
+      }
+      state.resume = true;
+    } catch (error) {
+      if (!current()) return;
+      if (error.status === 401) clearAccount();
+      else state.resume = true;
+      state.error = error.message;
+    } finally { review.pending = false; }
   }
   const nodesOf = frames => frames.map(frame => frame.nodeId).join(',');
   // Reopening reads the last check of this selection. It never starts one.

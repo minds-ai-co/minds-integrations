@@ -162,7 +162,7 @@ onUnmounted(stop)
       <SectionLabel v-if="keptSample" size="standard" as="h2" label="Sample result" />
       <Identity v-if="!flow.localReview || state.busy || keptSample" :avatar="{ variant: 'audience' }" :name="state.review.audience.name"
         :subtitle="mindCount(state.review.audience.mindCount)" truncate />
-      <ShimmerStatus v-if="state.busy" :text="state.progress" active
+      <ShimmerStatus v-if="state.busy || state.review.pending" :text="state.review.pending ? 'Collecting comments…' : state.progress" active
         :class="{ 'flex-1': !rating && !state.review.preferences }" />
       <div v-if="rating || state.review.preferences || state.review.findings" class="flex flex-col gap-3" role="status">
         <div v-if="rating" class="flex flex-col gap-2">
