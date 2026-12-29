@@ -38,34 +38,19 @@ export function randomRequestId(crypto = globalThis.crypto) {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-// The one-click review uses the same fixed question in the adapter and the bridge.
-export const designQuestion = 'How would you rate your first impression of this design from 1 (very poor) to 5 (excellent)? Briefly explain your rating.';
+// A quick check is one fixed Study question. The adapter names the designs, the bridge owns the wording.
 export const designRatings = Object.freeze([1, 2, 3, 4, 5]);
-export const designQuestions = () => [{ text: designQuestion, response: {
-  type: 'scale', scaleRange: [1, 5], scalePoints: designRatings.map(value => ({ value, label: String(value) })),
-} }];
-
-export function isDesignQuestion(question) {
-  const response = question?.response;
-  return question?.text === designQuestion && response?.type === 'scale'
-    && Array.isArray(response.scaleRange) && response.scaleRange.length === 2
-    && response.scaleRange[0] === 1 && response.scaleRange[1] === 5
-    && Array.isArray(response.scalePoints) && response.scalePoints.length === designRatings.length
-    && designRatings.every((value, i) => response.scalePoints[i]?.value === value && response.scalePoints[i].label === String(value))
-    && !response.unit && !response.scaleExceptions?.length && !question.askIf;
+export const designName = index => 'Design ' + String.fromCharCode(65 + index);
+export function designCheck(count) {
+  if (!Number.isInteger(count) || count < 1 || count > 4) throw new Error('Select one to four designs.');
+  return count === 1
+    ? { question: 'How would you rate your first impression of this design?',
+      response: { type: 'scale', scaleRange: [1, 5], scaleAnchors: { low: 'Very poor', high: 'Excellent' } } }
+    : { question: 'Which design do you prefer?',
+      response: { type: 'categorical', categoricalOptions: Array.from({ length: count }, (_, i) => designName(i)), maxSelections: 1 } };
 }
 
 export function previewBody(input) {
-  if (input?.questions !== undefined) {
-    const source = cleanSource(input.source);
-    if (input.request !== undefined || !Array.isArray(input.questions) || input.questions.length !== 1
-      || !isDesignQuestion(input.questions[0])
-      || input.studyLocale !== 'en' || source.kind !== 'image' || source.mimeType !== 'image/png'
-      || !source.url.startsWith('/api/uploads/chat/')) {
-      throw new Error('Choose a Minds frame upload for the standard design review.');
-    }
-    return { questions: designQuestions(), studyLocale: 'en', source };
-  }
   if (!input || typeof input.request !== 'string' || !input.request.trim() || input.request.length > 20000) {
     throw new Error('Describe what you want to learn (up to 20,000 characters).');
   }
@@ -172,6 +157,14 @@ export class CreativeReviewClient {
   createStudy(name, audienceIds, idempotencyKey, mindIds = []) {
     return this.call('/study', { method: 'POST', body: JSON.stringify({ name, audienceIds, ...(mindIds.length ? { mindIds } : {}) }), headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey } });
   }
+  attachAudience(studyId, audienceId) {
+    return this.call('/study-audience', { method: 'POST', body: JSON.stringify({ studyId, audienceId }), headers: { 'Content-Type': 'application/json' } });
+  }
+  // Repeating a requestId never asks or charges twice.
+  startCheck({ studyId, audienceId, requestId, designs }) {
+    return this.call('/check', { method: 'POST', body: JSON.stringify({ studyId, audienceId, requestId, designs }), headers: { 'Content-Type': 'application/json' } });
+  }
+  check(studyId, requestId) { return this.call(`/check?${new URLSearchParams({ studyId, requestId })}`); }
   confirm(studyId, draft, audienceIds, advancedMethodOptIn = false) {
     return this.call('/confirm', { method: 'POST', body: JSON.stringify({ studyId, draftPlanId: draft.draftPlanId, revision: draft.revision,
       confirmation: { accepted: true, advancedMethodOptIn }, audienceIds }), headers: { 'Content-Type': 'application/json' } });

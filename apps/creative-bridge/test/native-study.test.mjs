@@ -59,3 +59,48 @@ test('Mind search is encoded on its fixed read route without accepting caller UR
   await result;
   assert.equal(calls[0].url, '/api/v1/minds?limit=100&offset=100&search=Design+%26+parents');
 });
+
+const design = { url: '/api/uploads/chat/owner/one.png', path: 'owner/one.png', type: 'image/png' };
+test('a design check asks one fixed question whose options carry the names of the images', async () => {
+  const input = { studyId, audienceId, requestId: draftPlanId, designs: [design, { ...design, type: 'image/jpeg' }] };
+  const { result, calls } = route('/check', input);
+  assert.deepEqual(await result, { value: { data: { status: 'queued' } } });
+  assert.deepEqual(calls.map(call => call.url), [`/api/v1/studies/${studyId}/runs`]);
+  assert.deepEqual(JSON.parse(calls[0].request.body), {
+    question: 'Which design do you prefer?',
+    response: { type: 'categorical', categoricalOptions: ['Design A', 'Design B'], maxSelections: 1 },
+    attachments: [{ ...design, name: 'Design A' }, { ...design, type: 'image/jpeg', name: 'Design B' }],
+    audienceIds: [audienceId], clientRequestId: draftPlanId,
+  });
+  const single = route('/check', { ...input, designs: [design] }); await single.result;
+  assert.deepEqual(JSON.parse(single.calls[0].request.body).response, { type: 'scale', scaleRange: [1, 5], scaleAnchors: { low: 'Very poor', high: 'Excellent' } });
+});
+for (const change of [{ designs: [] }, { designs: Array(5).fill(design) }, { designs: [{ ...design, url: 'https://other.example/x.png' }] },
+  { designs: [{ ...design, name: 'Design Z' }] }, { question: 'Another question' }, { requestId: 'x' }, { studyId: '../other' }]) {
+  test('a changed design check reaches no upstream operation: ' + JSON.stringify(change).slice(0, 90), async () => {
+    const { result, calls } = route('/check', { studyId, audienceId, requestId: draftPlanId, designs: [design], ...change });
+    await assert.rejects(result, error => error.status === 400);
+    assert.equal(calls.length, 0);
+  });
+}
+test('an Audience is added to the existing Study of the file', async () => {
+  const { result, calls } = route('/study-audience', { studyId, audienceId }); await result;
+  assert.equal(calls[0].url, `/api/v1/studies/${studyId}/audiences`);
+  assert.deepEqual(JSON.parse(calls[0].request.body), { audienceIds: [audienceId] });
+});
+async function readCheck(run) {
+  const calls = [];
+  const { result } = route('/check', null, { req: { method: 'GET' }, url: new URL(`https://getminds.ai/check?studyId=${studyId}&requestId=${draftPlanId}`),
+    upstream: async (url, request) => { calls.push({ url, method: request.method }); return url.includes('/runs?') ? { data: run ? [run] : [] } : { messageId: 'message1', outputData: { type: 'scale' } }; } });
+  return { value: result.then(({ value }) => value.data), calls };
+}
+test('reading a check only reads, and returns the answer as soon as the run links one', async () => {
+  const run = { studyId, clientRequestId: draftPlanId, status: 'running', assistantMessageId: null };
+  assert.deepEqual(await (await readCheck(null)).value, { status: 'not_started' });
+  assert.deepEqual(await (await readCheck(run)).value, { status: 'running', planLimit: false, output: null });
+  const { value, calls } = await readCheck({ ...run, assistantMessageId: 'message1' });
+  assert.deepEqual(await value, { status: 'running', planLimit: false, output: { type: 'scale' } });
+  assert.deepEqual(calls, [{ url: `/api/v1/studies/${studyId}/runs?clientRequestId=${draftPlanId}&limit=1`, method: undefined },
+    { url: `/api/v1/studies/${studyId}/messages/message1/answers?scope=preview`, method: undefined }]);
+  await assert.rejects((await readCheck({ ...run, clientRequestId: audienceId })).value, error => error.status === 502);
+});

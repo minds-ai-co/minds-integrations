@@ -1,11 +1,6 @@
 import { DESIGN_HEIGHT, DESIGN_SIDE } from '@minds/creative-review';
 import { name as pluginName } from '../../figma/manifest.json';
 
-export function selectedFrame() {
-  const selection = figma.currentPage.selection;
-  return selection.length === 1 && selection[0].type === 'FRAME' ? selection[0] : null;
-}
-
 async function preview(node: FrameNode, scale: number, format: 'PNG' | 'JPG' = 'PNG') {
   const bytes = await node.exportAsync({ format, constraint: { type: 'SCALE', value: Math.min(1, scale) } });
   const type = format === 'PNG' ? 'png' : 'jpeg';
@@ -16,12 +11,7 @@ async function preview(node: FrameNode, scale: number, format: 'PNG' | 'JPG' = '
 const readable = (node: FrameNode, width = DESIGN_SIDE) => Math.min(width / node.width, DESIGN_HEIGHT / node.height);
 const maxBytes = 3.5 * 1024 * 1024;
 
-// Only the saved Study flow is limited to a single frame.
-async function readSelection(single: boolean) {
-  if (single) {
-    const node = selectedFrame();
-    return node && preview(node, 720 / Math.max(node.width, node.height));
-  }
+async function readSelection() {
   const nodes = figma.currentPage.selection;
   if (nodes.length > 4 || !nodes.every((node): node is FrameNode => node.type === 'FRAME')) return [];
   // Bound the combined payload even for four photographic frames. Compress
@@ -34,13 +24,13 @@ async function readSelection(single: boolean) {
 }
 
 // The local preview supplies no action handler, so it can only read the selection.
-export function startPanel(handle?: (type: string, text?: string) => Promise<unknown>, single = !!handle) {
+export function startPanel(handle?: (type: string, text?: string) => Promise<unknown>) {
   figma.showUI(__html__, { title: pluginName, width: 380, height: 520, themeColors: true });
   figma.on('selectionchange', () => figma.ui.postMessage({ type: 'selection-change' }));
   figma.ui.onmessage = async (message: { type: string; requestId: string; text?: string }) => {
     if (!message?.requestId) return;
     try {
-      const result = message.type === 'selection' ? await readSelection(single) : await handle?.(message.type, message.text);
+      const result = message.type === 'selection' ? await readSelection() : await handle?.(message.type, message.text);
       figma.ui.postMessage({ requestId: message.requestId, result: result ?? null });
     } catch (error) {
       figma.ui.postMessage({ requestId: message.requestId, error: error instanceof Error ? error.message : 'Unable to read this frame.' });

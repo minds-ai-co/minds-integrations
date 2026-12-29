@@ -1,6 +1,6 @@
 // The offline entry has no account actions or API client. It needs only the
 // local frame preview, even when the editor loads this script after page load.
-import { createFigmaSelection, designRating } from '../src/figma-study.js';
+import { checkResult, createFigmaSelection } from '../src/figma-study.js';
 import { mountFigmaPanel } from '../src/figma-ui.js';
 import { first, second, sampleResponse } from '../test/figma-fixture.mjs';
 // The webapp's public sample portraits (images/sparks/audience-creation-personas-v1).
@@ -33,8 +33,7 @@ function sampleReview(audience, count) {
   ];
   const replies = comments.map(([value, message], index) => ({ ...minds[index], value, message }));
   if (preferences) return { preferences, replies };
-  const run = { status: 'completed', artifacts: [{ kind: 'responses', outputData: sampleResponse(audience.id) }] };
-  return { rating: designRating(run, audience.id), replies };
+  return { rating: checkResult(sampleResponse(audience.id), audience.id).rating, replies };
 }
 
 mountFigmaPanel(host => {

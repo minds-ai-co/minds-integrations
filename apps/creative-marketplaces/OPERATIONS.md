@@ -26,11 +26,15 @@ After packaging, run `node browser/figma-local-check.mjs` from the marketplace w
 
 ## Figma one-click Study candidate and offline walkthrough
 
-The Figma panel shows the selected frame, its name and one Audience. **Evaluate design** authorizes uploading that frame and asking for a first-impression rating from 1 (very poor) to 5 (excellent) with a brief explanation. This uses one fixed question under the existing plan and recharge settings. The panel checks the saved image, question, rating scale, method, Audience and readiness before confirming the exact revision. This path does not request comment access, publish comments or insert layers.
+The signed-in Figma panel shows one to four selected frames and one Audience. **Evaluate design** asks for a first impression from 1 (very poor) to 5 (excellent). **Compare designs** asks which design is preferred. Each click uploads the frames as they are in the file at that moment and asks one fixed question under the existing plan and recharge settings.
+
+All checks of a Figma file are questions in one Study, named after the file. The file stores only a random ID. The Study ID and the last check of each selection stay in the person's Figma client storage, so a colleague gets their own Study. A duplicated file keeps the random ID and therefore the same Study. If the Study was deleted or closed to the person, the next check creates a new one. A temporary failure never does.
+
+The request ID is saved before the question is asked. A retry repeats it and cannot ask or charge twice. Reopening the plugin on the same selection reads the saved answer. The images are named like the answer options (`Design A` to `Design D`), and that name reaches the forecast. The score appears as soon as the run links an answer, and the comments follow.
 
 The result shows the number of Minds under the Audience name. The score out of five uses the completed run's rating counts for that Audience. A horizontal bar fills in proportion to the displayed score. A short paragraph below it shows the summary or, when absent, the key finding. The panel labels forecasts as projected and keeps older text-only findings readable without assigning them a score.
 
-The matching creative bridge must support the fixed `questions` payload in `@minds/creative-review` before using this plugin with real accounts. The regular bundle connects to the configured gateway. For offline verification, the Chromium test runs both compiled Figma scripts with a simulated editor and API.
+The matching creative bridge must offer `/check` and `/study-audience` and accept JPEG uploads before using this plugin with real accounts. The regular bundle connects to the configured gateway. For offline verification, the Chromium test runs both compiled Figma scripts with a simulated editor and API.
 
 For a local walkthrough in Figma Desktop, run `npm run preview:figma --workspace minds-creative-marketplaces` with the `zip` command installed. Extract `apps/creative-marketplaces/dist/offline/Minds.zip`. For an existing local preview, replace `manifest.json`, `code.js` and `ui.html` in its existing folder and reopen the plugin. For a first installation, import `Minds/manifest.json` through Plugins → Development → Import plugin from manifest.
 
@@ -63,7 +67,7 @@ The four native creative adapters share material selection, transfer consent, Mi
 | Adapter | Input | Findings output | Actual host acceptance |
 | --- | --- | --- | --- |
 | Canva | User-selected standard PDF export; multi-page safe | Display summary; explicit native text insertion | OAuth, export/cancel, consent, owned source, draft, same-ID retry, existing summary/import, disconnect passed |
-| Figma Creative Review plugin | Exactly one selected node as PNG | Display summary; native text node | Build passed; desktop registration, genuine ID and host QA pending |
+| Figma Creative Review plugin | One to four selected frames as PNG or JPEG | Display score or preferences, summary and comments | Build passed; desktop registration, genuine ID and host QA pending |
 | Adobe Express | Export-approved current page as PNG | Display existing summary; no design write-back | Private 0.1.3 installed; OAuth, export, consent/upload, draft, existing summary, disconnect passed |
 | Adobe GenStudio | Exact named fields from one chosen email experience | Display existing summary; no host write-back | Build passed; entitled organization, registration and host QA pending |
 | Existing Zapier extension | Exact text or readable HTTPS image/video/document/webpage | Separate Get Study Summary search | Existing app reused; private 1.1.0 pushed; validation passed; no user migration |
@@ -78,7 +82,7 @@ Existing Minds Figma connected-account OAuth is a different integration from the
 | `apps/creative-marketplaces/src/panel.js` | Shared panel state, explicit selection and consent, draft and findings UI |
 | `apps/creative-marketplaces/src/messages.js` | Stable message descriptors for the shared panel |
 | `apps/creative-marketplaces/src/canva.ts` | Canva export, navigation, internationalization and text insertion |
-| `apps/creative-marketplaces/src/figma-main.ts` | Frame selection, local preview, PNG export and per-frame resume pointer |
+| `apps/creative-marketplaces/src/figma-main.ts` | File ID, the file's Study and the last check per selection |
 | `apps/creative-marketplaces/src/figma-ui.js` | Figma UI-to-main request bridge |
 | `apps/creative-marketplaces/src/FigmaStudyApp.vue` and `src/figma-study.js` | One-click panel and private study execution |
 | `apps/creative-marketplaces/src/express.js` | Express exportAllowed and current-page PNG rendition |
@@ -136,7 +140,10 @@ Base URL for the live private pilot: `https://getminds.ai/integrations/creative`
 | `GET /session` | Panel connection status | Session capability and matching Origin |
 | `DELETE /session` | Disconnect | Remove session/tickets/states; attempt upstream revocation |
 | `GET /studies` | Accessible Study list | First 100, offset zero; no panel pagination in this version |
-| `POST /upload` | Import selected PNG | `image/png`, valid PNG signature, maximum 25 MiB; authenticated upload proxy |
+| `POST /upload` | Import selected PNG or JPEG | Matching type and signature, maximum 25 MiB; authenticated upload proxy |
+| `POST /study-audience` | Add an Audience to an existing Study | Study and Audience IDs; repeating it changes nothing |
+| `POST /check` | Ask the fixed design question in a Study | One to four Minds-owned uploads and a request ID; the bridge sets wording, options and image names |
+| `GET /check` | Read that question's status and answer | Study and request ID; never starts, repeats or charges anything |
 | `POST /preview` | Prepare and poll a saved research draft | JSON maximum 1 MiB; valid Study/source/language; required Idempotency-Key. Pending preparation returns 202; identical retries retrieve the same job/result |
 | `GET /run` | Read the saved draft’s completed findings | Exact Study and draft IDs; creator ownership, confirmed matching run and complete responses required |
 | `GET /summary` | Read generated summary | Study selected by query; empty summary is not findings |

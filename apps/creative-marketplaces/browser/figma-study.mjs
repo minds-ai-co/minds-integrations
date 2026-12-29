@@ -2,9 +2,10 @@ import { chromium } from 'playwright';
 import { readFile, mkdir } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
-import { designQuestion } from '@minds/creative-review';
+import { designCheck } from '@minds/creative-review';
 import { reviewFixture, second, keyFinding, summary } from '../test/figma-fixture.mjs';
 
+const designQuestion = designCheck(1).question;
 const html = await readFile(new URL('../dist/figma/ui.html', import.meta.url), 'utf8');
 const code = await readFile(new URL('../dist/figma/code.js', import.meta.url), 'utf8');
 const browser = await chromium.launch({ headless: true });
@@ -27,26 +28,28 @@ try {
       return route.abort();
     }
     const body = request.headers()['content-type']?.includes('application/json') ? request.postDataJSON() : undefined;
-    if (url.pathname.endsWith('/confirm')) await new Promise(resolve => setTimeout(resolve, 250));
+    if (url.pathname.endsWith('/check') && body) await new Promise(resolve => setTimeout(resolve, 250));
     await route.fulfill({ contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(reply(url, body)) });
   });
   await page.goto('https://www.figma.com/host');
   // Execute the actual Figma main bundle. Only the editor API and the network are simulated.
   await page.evaluate(code => {
     const iframe = document.querySelector('iframe');
-    const events = {}, store = new Map();
+    const events = {}, store = new Map(), fileData = new Map();
+    window.fileData = fileData;
     const api = {
       currentPage: { selection: [] },
+      root: { name: 'Summer campaign', getPluginData: key => fileData.get(key) ?? '', setPluginData: (key, value) => { fileData.set(key, value); } },
       showUI: () => { iframe.src = '/panel'; },
       openExternal: () => {},
-      getNodeByIdAsync: async id => api.currentPage.selection.find(node => node.id === id),
       base64Encode: bytes => btoa(String.fromCharCode(...bytes)),
       clientStorage: { getAsync: async k => store.get(k), setAsync: async (k, v) => store.set(k, v), deleteAsync: async k => store.delete(k) },
       on: (name, fn) => { events[name] = fn; },
       ui: { postMessage: pluginMessage => iframe.contentWindow.postMessage({ pluginMessage }, '*') },
     };
     window.addEventListener('message', event => api.ui.onmessage(event.data.pluginMessage));
-    new Function('figma', '__html__', code)(api, '');
+    // Figma's plugin sandbox has no crypto.
+    new Function('figma', '__html__', 'crypto', code)(api, '', undefined);
     const canvas = document.createElement('canvas');
     canvas.width = 640; canvas.height = 360;
     const c = canvas.getContext('2d');
@@ -62,7 +65,7 @@ try {
     const bytes = Uint8Array.from(atob(canvas.toDataURL().split(',')[1]), c => c.charCodeAt(0));
     window.select = (...types) => {
       api.currentPage.selection = types.map((type, i) => ({ id: '4:' + (i + 8), type, name: 'Madeira', width: 640, height: 360,
-        exportAsync: async () => bytes, getPluginData: key => store.get(key), setPluginData: (key, value) => store.set(key, value) }));
+        exportAsync: async () => bytes }));
       events.selectionchange();
     };
   }, code);
@@ -71,7 +74,7 @@ try {
   await panel.getByRole('button', { name: 'Connect Minds' }).click();
   await evaluate.waitFor();
   assert.ok(await evaluate.isDisabled());
-  for (const types of [['RECTANGLE'], ['FRAME', 'FRAME']]) {
+  for (const types of [['RECTANGLE'], ['FRAME', 'RECTANGLE'], Array(5).fill('FRAME')]) {
     await page.evaluate(types => window.select(...types), types);
     assert.ok(await evaluate.isDisabled());
   }
@@ -108,21 +111,40 @@ try {
   assert.ok(Math.abs(fill.width / track.width - 4.2 / 5) < 0.001);
   assert.ok((await panel.getByText(summary).boundingBox()).y >= track.y + track.height);
   assert.equal(await ready.evaluate(() => document.documentElement.scrollWidth), 380);
-  assert.ok(await ready.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight));
+  // Comments may need scrolling. The score and the summary must not.
+  const summaryBox = await panel.getByText(summary).boundingBox();
+  assert.ok(summaryBox.y + summaryBox.height <= 520);
   assert.equal(await panel.getByText(designQuestion).count(), 0);
   assert.equal(await panel.getByRole('combobox').count(), 0);
   assert.equal(await panel.getByText(second.name, { exact: true }).count(), 1);
   assert.equal(await panel.locator('figcaption').innerText(), 'Madeira');
   await page.screenshot({ path: resolve(directory, 'result.png'), animations: 'disabled' });
   assert.deepEqual(calls.find(call => call.endpoint === 'study').body.audienceIds, [second.id]);
-  assert.equal(calls.filter(call => call.endpoint === 'confirm').length, 1);
-  assert.equal(calls.filter(call => call.endpoint === 'preview')[0].body.questions.length, 1);
+  assert.equal(calls.find(call => call.endpoint === 'study').body.name, 'Summer campaign');
+  const asked = () => calls.filter(call => call.endpoint === 'check' && call.body).map(call => call.body);
+  assert.equal(asked().length, 1);
   assert.ok(!calls.some(call => call.endpoint === 'figma-feedback'));
   await panel.getByRole('button', { name: 'Back to selection' }).click();
   await evaluate.waitFor();
   assert.equal(await panel.getByText(summary).count(), 0);
   assert.equal(await chart.count(), 0);
   assert.match(await panel.getByRole('combobox').innerText(), /Frequent travelers/);
+  // A comparison of two frames becomes the next question of the same Study.
+  await page.evaluate(() => window.select('FRAME', 'FRAME'));
+  await panel.getByRole('button', { name: 'Compare designs' }).waitFor();
+  await page.screenshot({ path: resolve(directory, 'compare-ready.png'), animations: 'disabled' });
+  await panel.getByRole('button', { name: 'Compare designs' }).click();
+  await panel.getByText('67%', { exact: true }).waitFor();
+  await panel.getByText('Projected preferences').waitFor();
+  assert.equal(asked().length, 2);
+  assert.equal(asked()[1].designs.length, 2);
+  assert.equal(asked()[1].studyId, asked()[0].studyId);
+  assert.equal(calls.filter(call => call.endpoint === 'study').length, 1);
+  assert.equal(await page.evaluate(() => window.fileData.size), 1);
+  assert.equal(await ready.evaluate(() => document.documentElement.scrollWidth), 380);
+  await page.setViewportSize({ width: 380, height: 1100 });
+  await page.locator('iframe').evaluate(el => { el.style.height = '1100px'; });
+  await page.screenshot({ path: resolve(directory, 'compare-result.png'), animations: 'disabled' });
   assert.deepEqual(errors, []);
   console.log('Figma one-click review passed in Chromium with the compiled host and panel, simulated selection and API.');
 } finally { await browser.close(); }
