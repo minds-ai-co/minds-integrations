@@ -9,6 +9,24 @@ export const FIGMA_GUEST_AUDIENCES = Object.freeze([
   { id: 'professionals', name: 'Business Professionals', mindCount: 3 },
   { id: 'designers', name: 'Product Designers', mindCount: 3 },
 ].map(item => Object.freeze(item)));
+// Vision models read at most this many pixels per side, as in the webapp's image contract.
+export const DESIGN_SIDE = 1568;
+export const DESIGN_PARTS = 6;
+const overlap = 64;
+// The tallest export that still fits the parts at full width.
+export const DESIGN_HEIGHT = DESIGN_PARTS * DESIGN_SIDE - (DESIGN_PARTS - 1) * overlap;
+
+/** Cut a long page into equal parts. The overlap keeps a line of text whole in one of them. */
+export function designParts(height) {
+  if (height <= DESIGN_SIDE) return [{ top: 0, height }];
+  const count = Math.ceil((height - overlap) / (DESIGN_SIDE - overlap));
+  const size = Math.ceil((height + (count - 1) * overlap) / count);
+  return Array.from({ length: count }, (_, i) => {
+    const top = i * (size - overlap);
+    return { top, height: Math.min(size, height - top) };
+  });
+}
+
 export const LOCALES = ['en', 'es', 'fr', 'de', 'zh', 'tr', 'ar', 'ja', 'ko'];
 
 /** Figma's opaque sandbox exposes getRandomValues, but not randomUUID. */

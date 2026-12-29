@@ -1,5 +1,6 @@
 import { mountFigmaPanel } from './figma-ui.js';
 import { createLocalReview } from './figma-review.js';
+import { splitDesign } from './figma-parts.js';
 import mira from '../browser/fixtures/001.webp';
 import noah from '../browser/fixtures/013.webp';
 import nia from '../browser/fixtures/009.webp';
@@ -14,4 +15,4 @@ import felix from '../browser/fixtures/014.webp';
 import sam from '../browser/fixtures/011.webp';
 
 const portraits = { mira, noah, nia, luca, asha, jo, elena, marcus, ken, mina, felix, sam };
-mountFigmaPanel(host => createLocalReview({ host, portraits }));
+mountFigmaPanel(host => createLocalReview({ host, portraits, split: splitDesign }));

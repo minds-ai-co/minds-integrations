@@ -31,6 +31,8 @@ const props = defineProps<{
 const flow = props.flow
 const state = flow.state
 const guest = computed(() => flow.localReview && !state.connected)
+// A sample result stays readable after sign-in, next to the person's own Audiences.
+const keptSample = computed(() => state.connected && state.review?.sample && !state.busy)
 const awaitingAudience = computed(() => flow.localReview && state.connected && !state.audienceId)
 const audienceHelp = computed(() => {
   if (!state.audiences.length) return {
@@ -154,8 +156,11 @@ onUnmounted(stop)
           @click="flow.refreshAudiences">{{ flow.refreshing ? 'Checking…' : 'Check again' }}</Button>
       </div>
     </template>
-    <template v-else-if="state.review">
-      <Identity v-if="!flow.localReview || state.busy" :avatar="{ variant: 'audience' }" :name="state.review.audience.name"
+    <template v-if="state.review && !flow.connecting && (!awaitingAudience || keptSample)">
+      <Button v-if="keptSample && activePreset" size="standard" variant="primary"
+        @click="flow.evaluate">{{ comparing ? 'Compare designs' : 'Evaluate design' }}</Button>
+      <SectionLabel v-if="keptSample" size="standard" as="h2" label="Sample result" />
+      <Identity v-if="!flow.localReview || state.busy || keptSample" :avatar="{ variant: 'audience' }" :name="state.review.audience.name"
         :subtitle="mindCount(state.review.audience.mindCount)" truncate />
       <ShimmerStatus v-if="state.busy" :text="state.progress" active class="flex-1" />
       <div v-else-if="rating || state.review.preferences || state.review.findings" class="flex flex-col gap-3" role="status">
@@ -193,7 +198,7 @@ onUnmounted(stop)
         <Button size="standard" variant="secondary" @click="flow.reset">Back to selection</Button>
       </template>
     </template>
-    <template v-else>
+    <template v-else-if="!flow.connecting && !awaitingAudience">
       <template v-if="guest || !flow.connect || state.connected">
         <p v-if="!state.audienceId && !state.busy" class="text-content-secondary">Choose an audience with at least one Mind.</p>
         <div class="flex flex-col gap-2">

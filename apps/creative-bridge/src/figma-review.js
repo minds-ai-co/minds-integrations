@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { FIGMA_GUEST_AUDIENCES } from '@minds/creative-review';
+import { DESIGN_PARTS, DESIGN_SIDE, FIGMA_GUEST_AUDIENCES } from '@minds/creative-review';
 import { allowed, figmaAudiences, reviewMembers, uuid } from './figma-audiences.js';
 import presets from './figma-presets.json' with { type: 'json' };
 
@@ -11,6 +11,23 @@ const maxImages = 4 * 1024 * 1024;
 const labels = ['A', 'B', 'C', 'D'];
 const scale = [1, 2, 3, 4, 5];
 
+// Figma can round an export up by a pixel.
+const inBounds = size => size.every(n => n >= 1 && n <= DESIGN_SIDE + 1);
+
+function imageType(bytes) {
+  if (bytes.length < 45) return;
+  if (bytes.toString('hex', 0, 16) === '89504e470d0a1a0a0000000d49484452') {
+    return inBounds([bytes.readUInt32BE(16), bytes.readUInt32BE(20)])
+      && bytes.toString('hex', bytes.length - 8) === '49454e44ae426082' ? 'image/png' : undefined;
+  }
+  if (bytes.readUInt16BE(0) !== 0xffd8 || bytes.readUInt16BE(bytes.length - 2) !== 0xffd9) return;
+  // Walk the JPEG segments up to the frame header, which holds the dimensions.
+  for (let at = 2; at + 9 < bytes.length && bytes[at] === 0xff; at += 2 + bytes.readUInt16BE(at + 2)) {
+    const marker = bytes[at + 1];
+    if (marker >= 0xc0 && marker <= 0xc2) return inBounds([bytes.readUInt16BE(at + 7), bytes.readUInt16BE(at + 5)]) ? 'image/jpeg' : undefined;
+  }
+}
+
 function checkInput(input, guest) {
   const preset = guest && FIGMA_GUEST_AUDIENCES.find(item => item.id === input?.presetId);
   if (!Array.isArray(input?.images) || input.images.length < 1 || input.images.length > 4
@@ -19,13 +36,15 @@ function checkInput(input, guest) {
     throw fail(400, 'Choose an audience and one to four frames.');
   }
   let size = 0;
-  for (const data of input.images) {
-    if (typeof data !== 'string') throw fail(400, 'Invalid frame.');
-    const bytes = Buffer.from(data, 'base64');
-    if (bytes.length < 45 || bytes.toString('base64') !== data || bytes.toString('hex', 0, 16) !== '89504e470d0a1a0a0000000d49484452'
-      || [bytes.readUInt32BE(16), bytes.readUInt32BE(20)].some(n => n < 1 || n > 1024)
-      || bytes.toString('hex', bytes.length - 8) !== '49454e44ae426082') throw fail(400, 'Invalid frame export.');
-    size += bytes.length;
+  // Each design is a list of parts, from top to bottom.
+  for (const parts of input.images) {
+    if (!Array.isArray(parts) || parts.length < 1 || parts.length > DESIGN_PARTS
+      || parts.some(data => typeof data !== 'string')) throw fail(400, 'Invalid frame.');
+    for (const data of parts) {
+      const bytes = Buffer.from(data, 'base64');
+      if (bytes.toString('base64') !== data || !imageType(bytes)) throw fail(400, 'Invalid frame export.');
+      size += bytes.length;
+    }
   }
   if (size > maxImages) throw fail(413, 'The selected frames are too large.');
   return preset;
@@ -52,15 +71,19 @@ function cohort(members) {
 }
 
 export function predictionInput(images, audience, respondents) {
-  const media = images.map((data, i) => ({ id: labels[i], description: 'Design ' + labels[i], mimeType: 'image/png', data }));
-  const options = media.map(item => item.id);
+  const options = images.map((_, i) => labels[i]);
+  const media = images.flatMap((parts, i) => parts.map((data, part) => ({
+    id: labels[i] + (parts.length > 1 ? part + 1 : ''),
+    description: 'Design ' + labels[i] + (parts.length > 1 ? `, part ${part + 1} of ${parts.length} of one long page, from top to bottom` : ''),
+    mimeType: imageType(Buffer.from(data, 'base64')), data,
+  })));
   const single = options.length === 1;
   const brief = audience.sources?.find(item => item.kind === 'brief')?.text || audience.marketplaceDescription || audience.name;
   return {
     schemaVersion: 'mosaic.router.v1', task: 'quantitative_distribution', backend: 'auto',
     syntheticRosterN: audience.minds.length, audience: { brief, cohortProfile: cohort(audience.minds) },
     questions: [{ id: 'q1', text: single ? rating : choice, evidenceScope: 'persona_opinion',
-      responseMode: single ? 'scale' : 'categorical', requiresExplanation: true, mediaIds: options,
+      responseMode: single ? 'scale' : 'categorical', requiresExplanation: true, mediaIds: media.map(item => item.id),
       responseContract: single ? { type: 'scale', scalePoints: scale.map(value => ({ value, label: String(value) })) }
         : { type: 'categorical', options } }],
     media,
@@ -81,8 +104,9 @@ function shares(probabilities) {
 }
 
 export function reviewResult(result, input, respondents, { sample = false } = {}) {
-  const single = input.media.length === 1;
-  const options = single ? scale : input.questions[0].responseContract.options;
+  const contract = input.questions[0].responseContract;
+  const single = contract.type === 'scale';
+  const options = single ? scale : contract.options;
   const answer = result.answers?.[0];
   const p = answer?.probabilities;
   if (result.schemaVersion !== input.schemaVersion || result.task !== input.task || result.answers?.length !== 1

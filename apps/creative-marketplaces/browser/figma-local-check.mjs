@@ -1,7 +1,7 @@
 import { chromium } from 'playwright';
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
-import { readFile, mkdir } from 'node:fs/promises';
+import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { previewHandler, towerStagingServices } from '../../creative-bridge/src/figma-staging.js';
 
@@ -38,6 +38,7 @@ let resumePrediction;
 let prediction;
 let rejectReview = false;
 let runs = 0;
+let lastMedia;
 let logins = 0;
 let accountRequests = 0;
 const requests = [];
@@ -75,12 +76,14 @@ const server = createServer(previewHandler({
       assert.ok(!JSON.stringify(input).includes(audience.id));
       if (live) return real.forecast(input);
     }
-    const single = input.media.length === 1;
+    lastMedia = input.media;
+    const options = input.questions[0].responseContract.options;
+    const single = !options;
     const observations = single
       ? ['The price is easy to spot, but I’m not sure if flights are included.', 'I love the mountain shapes. They make Madeira feel quiet.', 'I’d like to see the travel dates next to the price.']
       : ['The orange button on B is the first thing I see.', 'The open sky on A gives the mountains more room.', 'I can read the white headline on B at a glance.'];
     return { schemaVersion: input.schemaVersion, task: input.task,
-      answers: [{ id: 'q1', probabilities: single ? [0, 0, 0.1, 0.6, 0.3] : input.media.length === 2 ? [.38, .62] : input.media.map(() => 1 / input.media.length) }],
+      answers: [{ id: 'q1', probabilities: single ? [0, 0, 0.1, 0.6, 0.3] : options.length === 2 ? [.38, .62] : options.map(() => 1 / options.length) }],
       initialReplies: input.initialRespondents.map(({ id }, index) => ({ id, questionId: 'q1', compatible: true, answer: observations[index],
         outcome: single ? { kind: 'scale', value: [4, 5, 3][index] } : { kind: 'choice', value: ['B','A','B'][index] } })) };
   },
@@ -134,7 +137,7 @@ try {
       currentPage: { selection: [] },
       showUI: () => { iframe.src = '/panel'; },
       openExternal: address => window.authorize(address),
-      base64Encode: bytes => btoa(String.fromCharCode(...bytes)),
+      base64Encode: bytes => btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join('')),
       clientStorage: { getAsync: async k => store.get(k), setAsync: async (k, v) => store.set(k, v), deleteAsync: async k => store.delete(k) },
       on: (name, fn) => { events[name] = fn; },
       ui: { postMessage: pluginMessage => iframe.contentWindow.postMessage({ pluginMessage }, '*') },
@@ -143,6 +146,21 @@ try {
     new Function('figma', '__html__', code)(api, '');
     window.reopen = api.showUI;
     window.saved = () => [...store.values()];
+    // A 1440 by 5000 page with one small line of text near the bottom.
+    window.selectLongPage = () => {
+      api.currentPage.selection = [{ id: '9:1', type: 'FRAME', name: 'Long landing page', width: 1440, height: 5000,
+        exportAsync: async ({ constraint }) => {
+          const canvas = document.createElement('canvas');
+          canvas.width = 1440 * constraint.value; canvas.height = 5000 * constraint.value;
+          const c = canvas.getContext('2d');
+          c.scale(constraint.value, constraint.value);
+          c.fillStyle = '#e2efe9'; c.fillRect(0, 0, 1440, 5000);
+          c.fillStyle = '#174a42'; c.font = 'bold 90px serif'; c.fillText('Madeira', 90, 220);
+          c.font = '16px sans-serif'; c.fillText('Free cancellation up to 24 hours before departure', 90, 4900);
+          return Uint8Array.from(atob(canvas.toDataURL().split(',')[1]), c => c.charCodeAt(0));
+        } }];
+      events.selectionchange();
+    };
     window.select = count => {
       api.currentPage.selection = Array.from({ length: count }, (_, i) => {
         const canvas = document.createElement('canvas');
@@ -276,7 +294,10 @@ try {
   await panel.getByText(audience.name, { exact: true }).first().waitFor();
   assert.equal(logins, 1);
   assert.equal(runs, counts.length);
-  assert.equal(await bars.count(), 0);
+  // The sample result stays readable, clearly labeled, until the person evaluates again.
+  await panel.getByText('Sample result', { exact: true }).waitFor();
+  await panel.getByText(presets.at(-1), { exact: true }).waitFor();
+  assert.equal(await bars.count(), counts.at(-1));
   await capture('account-start');
   await compare.click();
   await bars.first().waitFor();
@@ -321,6 +342,8 @@ try {
     await presetTrigger.click();
     await create.click();
     await panel.getByText('Create your first audience').waitFor();
+    await panel.getByText('Sample result', { exact: true }).waitFor();
+    assert.equal(await bars.count(), 1);
     assert.equal(openedLibrary, 1);
     await capture('new-account');
     await panel.getByRole('button', { name: 'Open Audiences in Minds' }).click();
@@ -348,6 +371,16 @@ try {
     await bars.first().waitFor();
     await capture('personal-rating');
     assert.equal(runs, counts.length + 3);
+    assert.equal(await panel.getByText('Sample result', { exact: true }).count(), 0);
+    await panel.getByRole('button', { name: 'Back to selection' }).click();
+    await page.evaluate(() => window.selectLongPage());
+    await panel.getByText('Long landing page').waitFor();
+    await evaluate.click();
+    await bars.first().waitFor();
+    assert.equal(runs, counts.length + 4);
+    assert.deepEqual(lastMedia.map(item => item.id), ['A1', 'A2', 'A3', 'A4']);
+    for (const [i, part] of lastMedia.entries()) await writeFile(art + '/long-page-' + (i + 1) + '.jpg', Buffer.from(part.data, 'base64'));
+    await capture('long-page');
     await panel.getByRole('button', { name: 'Back to selection' }).click();
     await evaluate.waitFor();
     assert.equal(await bars.count(), 0);
@@ -364,7 +397,7 @@ try {
     library = [{ ...audience, id: randomUUID(), name: 'New designers' }, ...library];
     await panel.locator('section').first().evaluate(() => window.dispatchEvent(new Event('focus')));
     await panel.getByText('New designers', { exact: true }).first().waitFor();
-    assert.equal(runs, counts.length + 3);
+    assert.equal(runs, counts.length + 4);
     await panel.getByRole('button', { name: 'Disconnect' }).click();
     await signIn.waitFor();
     await page.evaluate(() => window.select(1));
