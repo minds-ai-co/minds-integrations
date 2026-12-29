@@ -1,70 +1,228 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFigmaStudy } from '../src/figma-study.js';
-import { designQuestion, designQuestions } from '@minds/creative-review';
-import { reviewFixture, first, second, studyId, draftPlanId, summary } from './figma-fixture.mjs';
+import { checkResult, createFigmaStudy, percentages } from '../src/figma-study.js';
+import { reviewFixture, sampleResponse, first, second, studyId, requestId, summary } from './figma-fixture.mjs';
 
-const frame = { nodeId: '4:8', label: 'Review frame', preview: 'local-preview' };
-const saved = { studyId, draftPlanId, audienceId: first.id, nodeId: frame.nodeId, revision: 1 };
+const png = data => 'data:image/png;base64,' + btoa(data);
+const frame = { nodeId: '4:8', label: 'Checkout', preview: png('one') };
+const other = { nodeId: '4:9', label: 'Checkout 2', preview: 'data:image/jpeg;base64,' + btoa('two') };
+const otherStudy = '55555555-5555-4555-8555-555555555555';
+
 async function setup(t, config = {}) {
   const { calls, reply } = reviewFixture(config);
   const original = globalThis.fetch;
   globalThis.fetch = async (url, options) => {
     const body = typeof options.body === 'string' ? JSON.parse(options.body) : undefined;
+    const endpoint = new URL(url).pathname.split('/').pop();
+    const refused = config.refuse?.(endpoint, body);
+    if (refused) { calls.push({ endpoint, body, refused }); return Response.json({ message: 'Refused' }, { status: refused }); }
     const value = reply(url, body);
-    if (url.endsWith('/confirm') && config.afterConfirm) await config.afterConfirm();
-    if (url.endsWith('/preview') && config.beforePreview) await config.beforePreview();
+    if (endpoint === 'check' && body && config.afterAsk) await config.afterAsk();
     return Response.json(value);
   };
   t.after(() => { globalThis.fetch = original; });
+  const file = { name: 'Checkout flow', studyId: null, check: null, ...config.file };
   const stored = [];
   const host = async (type, text) => {
-    if (type === 'get-state') return config.saved;
-    if (type === 'save-state') { stored.push(JSON.parse(text)); return true; }
-    if (type === 'selection') return config.selection ? config.selection() : frame;
+    if (type === 'selection') return config.selection ? config.selection() : [frame];
+    if (type === 'file') return { ...file };
+    if (type === 'save-study') { file.studyId = JSON.parse(text).studyId; return true; }
+    if (type === 'save-check') { stored.push(JSON.parse(text)); return true; }
     if (type === 'audience') return config.preferred;
     if (type === 'open' || type === 'forget') return true;
-    assert.equal(type, 'export');
-    assert.equal(text, frame.nodeId);
-    return { ...frame, nodeType: 'FRAME', bytes: [137, 80, 78, 71], ...config.export };
+    throw new Error('Unexpected host call ' + type);
   };
-  const flow = createFigmaStudy({ gatewayUrl: 'https://getminds.ai/integrations/creative', host });
+  const flow = createFigmaStudy({ gatewayUrl: 'https://getminds.ai/integrations/creative', host, wait: async () => config.onWait?.(flow) });
   await flow.readSelection();
   await flow.connect();
-  const requests = endpoint => calls.filter(call => call.endpoint === endpoint);
-  return { flow, requests, stored, calls };
+  const requests = (endpoint, sent = true) => calls.filter(call => call.endpoint === endpoint && !!call.body === sent);
+  return { flow, requests, stored, calls, file };
 }
 
-test('one click runs the fixed review privately with the chosen audience, even on a double click', async t => {
+test('one click asks one question in a Study named after the file, even on a double click', async t => {
   const { flow, requests, stored, calls } = await setup(t);
   assert.deepEqual(calls.map(call => call.endpoint), ['sessions', 'session', 'audiences']);
   flow.chooseAudience(second.id);
   await Promise.all([flow.evaluate(), flow.evaluate()]);
   assert.equal(flow.state.error, '');
-  assert.deepEqual(requests('study')[0].body, { name: frame.label, audienceIds: [second.id] });
-  assert.equal(requests('upload').length, 1);
-  assert.deepEqual(requests('preview')[0].body.questions, [{ text: designQuestion, response: {
-    type: 'scale', scaleRange: [1, 5], scalePoints: [1, 2, 3, 4, 5].map(value => ({ value, label: String(value) })),
-  } }]);
-  assert.deepEqual(requests('confirm').map(call => call.body), [{ studyId, draftPlanId, revision: 1,
-    confirmation: { accepted: true, advancedMethodOptIn: false }, audienceIds: [second.id] }]);
-  assert.deepEqual(stored, [{ ...saved, audienceId: second.id }]);
-  assert.deepEqual(flow.state.review.rating, { counts: [1, 1, 3, 11, 14], total: 30, average: 4.2, forecast: false });
+  assert.deepEqual(requests('study')[0].body, { name: 'Checkout flow', audienceIds: [second.id] });
+  assert.equal(requests('check').length, 1);
+  const asked = requests('check')[0].body;
+  assert.deepEqual(asked, { studyId, audienceId: second.id, requestId: asked.requestId, designs: [{ url: '/api/uploads/chat/owner/test.png', type: 'image/png' }] });
+  assert.deepEqual(stored, [{ studyId, requestId: asked.requestId, audienceId: second.id, nodes: '4:8' }]);
+  assert.deepEqual(flow.state.review.rating, { counts: [1, 1, 3, 11, 14], total: 30, average: 4.2, forecast: true });
   assert.equal(flow.state.review.findings[0].summary, summary);
-  assert.equal(requests('figma-feedback').length, 0);
+  assert.equal(flow.state.review.replies[0].value, '4 / 5');
 });
 
-test('remembers only an available audience and ignores empty audiences', async t => {
-  const config = { preferred: second.id, audiences: [{ ...first, mindCount: 0 }, second], total: 4 };
+test('later checks in the file become questions in the same Study', async t => {
+  const config = {};
   const { flow, requests } = await setup(t, config);
-  flow.chooseAudience(first.id);
-  assert.equal(flow.state.audienceId, second.id);
-  assert.equal(requests('audiences').length, 1);
-  await flow.moreAudiences();
-  assert.equal(requests('audiences').length, 2);
-  await flow.disconnect();
-  assert.equal(flow.state.audienceId, '');
-  assert.equal(flow.state.connected, false);
+  await flow.evaluate();
+  await flow.reset();
+  config.selection = () => [frame, other];
+  await flow.readSelection();
+  flow.chooseAudience(second.id);
+  await flow.evaluate();
+  assert.equal(flow.state.error, '');
+  assert.equal(requests('study').length, 1);
+  assert.deepEqual(requests('study-audience').map(call => call.body), [{ studyId, audienceId: second.id }]);
+  const [one, two] = requests('check').map(call => call.body);
+  assert.equal(two.studyId, one.studyId);
+  assert.notEqual(two.requestId, one.requestId);
+  assert.deepEqual(two.designs.map(design => design.type), ['image/png', 'image/jpeg']);
+  assert.deepEqual(flow.state.review.preferences, [33, 67]);
+  assert.equal(flow.state.review.replies[0].value, 'B');
+});
+
+for (const status of [403, 404]) test('a Study the person can no longer open is replaced: ' + status, async t => {
+  const { flow, requests, file } = await setup(t, { file: { studyId: otherStudy }, refuse: endpoint => endpoint === 'study-audience' && status });
+  await flow.evaluate();
+  assert.equal(requests('study').length, 1);
+  assert.equal(file.studyId, studyId);
+  assert.ok(flow.state.review.rating);
+});
+
+test('a temporary failure never starts a second Study for the file', async t => {
+  const { flow, requests, file } = await setup(t, { file: { studyId: otherStudy }, refuse: endpoint => endpoint === 'study-audience' && 503 });
+  await flow.evaluate();
+  assert.ok(flow.state.error);
+  assert.equal(requests('study').length + requests('check').length, 0);
+  assert.equal(file.studyId, otherStudy);
+});
+
+test('a retry repeats the same request only for identical artwork and Audience', async t => {
+  let refuse = true;
+  const config = { refuse: endpoint => refuse && endpoint === 'check' && 429 };
+  const { flow, requests } = await setup(t, config);
+  await flow.evaluate();
+  assert.equal(flow.state.review, null);
+  await flow.evaluate();
+  assert.equal(requests('upload', false).length, 1);
+  assert.equal(requests('check')[0].body.requestId, requests('check')[1].body.requestId);
+  config.selection = () => [{ ...frame, preview: png('changed') }];
+  refuse = false;
+  await flow.evaluate();
+  assert.equal(requests('upload', false).length, 2);
+  assert.notEqual(requests('check')[2].body.requestId, requests('check')[1].body.requestId);
+  assert.ok(flow.state.review.rating);
+});
+
+test('a lost response is recovered without asking again, even after switching frames', async t => {
+  const config = { afterAsk: () => { throw new Error('Network interrupted'); } };
+  const { flow, requests } = await setup(t, config);
+  await flow.evaluate();
+  assert.ok(flow.state.resume);
+  config.selection = () => [other];
+  await flow.readSelection();
+  await flow.check();
+  assert.equal(flow.state.review.frames[0].nodeId, frame.nodeId);
+  assert.ok(flow.state.review.rating);
+  assert.equal(requests('check').length, 1);
+  await flow.reset();
+  assert.equal(flow.state.frames[0].nodeId, other.nodeId);
+  assert.equal(flow.state.review, null);
+});
+
+const early = () => {
+  const output = sampleResponse(first.id);
+  output.audiences[0].answers = []; output.summary = output.keyFinding = '';
+  return output;
+};
+const settled = () => new Promise(resolve => setTimeout(resolve, 5));
+// Holds the plugin at each wait until the test lets it go on.
+function gate() {
+  let release = () => {};
+  return { onWait: () => new Promise(resolve => { release = resolve; }), next: async () => { release(); await settled(); } };
+}
+
+test('the score is shown and the panel is free while comments still arrive', async t => {
+  const { onWait, next } = gate();
+  const { flow } = await setup(t, { onWait, answers: [{ status: 'running', output: early() }, { status: 'running', output: early() }] });
+  await flow.evaluate();
+  assert.equal(flow.state.review.rating.average, 3.7);
+  assert.deepEqual([flow.state.busy, flow.state.review.pending, flow.state.resume], [false, true, false]);
+  await next();
+  assert.ok(flow.state.review.pending);
+  await next();
+  assert.equal(flow.state.review.pending, false);
+  assert.equal(flow.state.review.findings[0].summary, summary);
+  assert.equal(flow.state.review.replies.length, 1);
+});
+
+test('going back ends the wait for comments and a new check is not affected by the old one', async t => {
+  const { onWait, next } = gate();
+  const { flow, requests } = await setup(t, { onWait, answers: [{ status: 'running', output: early() }] });
+  await flow.evaluate();
+  await flow.reset();
+  assert.equal(flow.state.review, null);
+  const reads = requests('check', false).length;
+  await next();
+  assert.equal(requests('check', false).length, reads);
+  await flow.evaluate();
+  assert.equal(requests('check').length, 2);
+  assert.equal(flow.state.review.findings[0].summary, summary);
+});
+
+test('comments that fail for good leave the score without another check', async t => {
+  const { onWait, next } = gate();
+  const { flow } = await setup(t, { onWait, answers: [{ status: 'running', output: early() }, { status: 'failed', output: null }] });
+  await flow.evaluate();
+  await next();
+  assert.equal(flow.state.review.rating.average, 3.7);
+  assert.match(flow.state.error, /comments could not be completed/);
+  assert.deepEqual([flow.state.resume, flow.state.review.pending], [false, false]);
+});
+
+test('a lost connection while comments arrive keeps the score and can be continued', async t => {
+  const { onWait, next } = gate();
+  let offline = false;
+  const { flow, requests } = await setup(t, { onWait, answers: [{ status: 'running', output: early() }], refuse: () => offline && 503 });
+  await flow.evaluate();
+  offline = true;
+  await next();
+  assert.equal(flow.state.review.rating.average, 3.7);
+  assert.ok(flow.state.resume);
+  await flow.check();
+  assert.equal(flow.state.review.rating.average, 3.7);
+  offline = false;
+  await flow.check();
+  assert.equal(flow.state.review.findings[0].summary, summary);
+  assert.equal(requests('check').length, 1);
+});
+
+test('reopening shows the last check of this selection without asking anything', async t => {
+  const asked = { requestId, audienceId: first.id, designs: [1] };
+  const { flow, requests } = await setup(t, { asked, file: { studyId, check: { studyId, requestId, audienceId: first.id } } });
+  assert.equal(flow.state.review.rating.average, 3.7);
+  assert.ok(flow.state.review.previous);
+  assert.equal(requests('upload', false).length + requests('check').length + requests('study').length, 0);
+});
+
+test('a check that never started or cannot be opened leaves the panel ready', async t => {
+  const file = { studyId, check: { studyId, requestId, audienceId: first.id } };
+  for (const config of [{ file }, { file, refuse: endpoint => endpoint === 'check' && 404 }]) {
+    const { flow } = await setup(t, config);
+    assert.equal(flow.state.review, null);
+    assert.equal(flow.state.error, '');
+    assert.ok(flow.state.connected);
+  }
+});
+
+for (const status of ['failed', 'cancelled']) test(status + ' is never shown as a result', async t => {
+  const { flow } = await setup(t, { answer: { status, output: null, planLimit: status === 'failed' } });
+  await flow.evaluate();
+  assert.equal(flow.state.review, null);
+  assert.match(flow.state.error, status === 'failed' ? /allowance/ : /did not finish/);
+});
+
+test('a selection that changed on click is shown again before anything is sent', async t => {
+  const config = {};
+  const { flow, requests } = await setup(t, config);
+  config.selection = () => [other];
+  await flow.evaluate();
+  assert.match(flow.state.error, /selection changed/);
+  assert.equal(requests('upload', false).length + requests('study').length, 0);
 });
 
 test('a later selection wins over a slow earlier preview', async t => {
@@ -73,140 +231,44 @@ test('a later selection wins over a slow earlier preview', async t => {
   const pending = Promise.withResolvers();
   config.selection = () => pending.promise;
   const earlier = flow.readSelection();
-  config.selection = () => null;
+  config.selection = () => [];
   await flow.readSelection();
-  pending.resolve(frame);
+  pending.resolve([frame]);
   await earlier;
-  assert.equal(flow.state.frame, null);
+  assert.equal(flow.state.frames.length, 0);
   await flow.evaluate();
   assert.equal(requests('study').length, 0);
 });
 
-for (const changed of [{ nodeType: 'RECTANGLE' }, { nodeId: '7:3' }, { label: 'Changed' }]) {
-  test('a different export cannot upload or start a study: ' + JSON.stringify(changed), async t => {
-    const { flow, requests } = await setup(t, { export: changed });
-    await flow.evaluate();
-    assert.equal(requests('upload').length + requests('study').length, 0);
-    assert.ok(flow.state.error);
-  });
-}
-
-for (const draft of [{ planningMode: 'planner' }, { audiences: [second] }, { startReadiness: { ready: false } },
-  { attachments: [{ reading: 'unreadable' }] }, { plan: { intent: { source: { kind: 'image', url: '/api/uploads/chat/owner/test.png' } }, modules: [{ method: { id: 'guided-research' }, questions: [{ text: 'Unexpected' }] }] } },
-  { plan: { intent: { source: { kind: 'image', url: '/api/uploads/chat/owner/test.png' } }, modules: [{ method: { id: 'guided-research', optIn: { required: true } }, questions: designQuestions() }] } }]) {
-  test('no automatic consent for a changed or unready draft: ' + JSON.stringify(draft).slice(0, 115), async t => {
-    const { flow, requests } = await setup(t, { draft });
-    await flow.evaluate();
-    assert.ok(flow.state.error);
-    assert.equal(requests('confirm').length, 0);
-  });
-}
-
-test('the saved image must be the one uploaded even if the question and audience match', async t => {
-  const { flow, requests } = await setup(t, { draft: {
-    plan: { intent: { source: { kind: 'image', url: '/api/uploads/chat/owner/other.png' } },
-      modules: [{ method: { id: 'guided-research' }, questions: designQuestions() }] },
-  } });
-  await flow.evaluate();
-  assert.equal(requests('confirm').length, 0);
+test('remembers only an available audience and ignores empty audiences', async t => {
+  const { flow, requests } = await setup(t, { preferred: second.id, audiences: [{ ...first, mindCount: 0 }, second], total: 4 });
+  flow.chooseAudience(first.id);
+  assert.equal(flow.state.audienceId, second.id);
+  await flow.moreAudiences();
+  assert.equal(requests('audiences', false).length, 2);
+  await flow.disconnect();
+  assert.equal(flow.state.audienceId, '');
+  assert.equal(flow.state.connected, false);
 });
 
-test('a retry reuses the upload only while the frame bytes and audience are identical', async t => {
-  const config = { beforePreview: () => { throw new Error('Offline'); } };
-  const { flow, requests } = await setup(t, config);
-  await flow.evaluate();
-  await flow.evaluate();
-  assert.equal(requests('study').length, 1);
-  assert.equal(requests('upload').length, 1);
-  config.export = { bytes: [1, 2] };
-  await flow.evaluate();
-  assert.equal(requests('upload').length, 2);
-  flow.chooseAudience(second.id);
-  config.beforePreview = null;
-  await flow.evaluate();
-  assert.equal(requests('study').length, 3);
-  assert.equal(flow.state.review.findings[0].summary, summary);
+test('shares are whole numbers that add up to 100', () => {
+  assert.deepEqual(percentages([1, 1, 1]), [34, 33, 33]);
+  assert.deepEqual(percentages([0, 7]), [0, 100]);
+  assert.deepEqual(percentages([1, 2, 2, 1]), [17, 33, 33, 17]);
 });
 
-test('a lost confirmation response is recovered without a second run, even after switching frames', async t => {
-  const config = { afterConfirm: () => { throw new Error('Network interrupted'); } };
-  const { flow, requests } = await setup(t, config);
-  await flow.evaluate();
-  assert.ok(flow.state.resume);
-  config.selection = () => ({ ...frame, nodeId: '4:9' });
-  await flow.readSelection();
-  await flow.check();
-  assert.equal(flow.state.review.frame.nodeId, '4:8');
-  assert.equal(flow.state.review.findings[0].summary, summary);
-  assert.equal(requests('confirm').length, 1);
-  await flow.reset();
-  assert.equal(flow.state.frame.nodeId, '4:9');
-  assert.equal(flow.state.review, null);
-});
-
-test('reopening reads only the confirmed draft for this frame, without uploading or confirming', async t => {
-  const { flow, requests } = await setup(t, { saved, confirmed: true });
-  assert.equal(flow.state.review.findings[0].summary, summary);
-  assert.equal(flow.state.review.rating.average, 3.7);
-  assert.equal(requests('upload').length + requests('confirm').length, 0);
-});
-
-test('a sparse rating uses the run count even when the audience size has changed, without needing a summary', async t => {
-  const { flow } = await setup(t, { saved, confirmed: true, run: { artifacts: [{ kind: 'responses', outputData: {
-    type: 'scale', classification: { scaleRange: [1, 5] },
-    audiences: [{ audienceId: first.id, forecast: true, distribution: { 3: 1, 5: 3 } }],
-  } }] } });
-  assert.deepEqual(flow.state.review.rating, { counts: [0, 0, 1, 0, 3], total: 4, average: 4.5, forecast: true });
-  assert.equal(flow.state.review.findings, null);
-});
-
-for (const change of [
-  { type: 'qualitative' }, { classification: { scaleRange: [0, 10] } },
-  { audiences: [{ audienceId: second.id, distribution: { 5: 1 } }] },
-  ...[{}, { 3: 0 }, { 1: -1, 4: 5 }, { 5: 1.5 }, { 2: 3, 6: 2 }].map(distribution => ({ audiences: [{ audienceId: first.id, distribution }] })),
-]) {
-  test('no score from unsupported rating data: ' + JSON.stringify(change), async t => {
-    const outputData = { type: 'scale', classification: { scaleRange: [1, 5] }, summary,
-      audiences: [{ audienceId: first.id, distribution: { 5: 2 } }], ...change };
-    const { flow } = await setup(t, { saved, confirmed: true, run: { artifacts: [{ kind: 'responses', outputData }] } });
-    assert.equal(flow.state.review.rating, null);
-    assert.equal(flow.state.review.findings[0].summary, summary);
-  });
-}
-
-test('an incomplete response artifact cannot yield a score even on a completed run', async t => {
-  const { flow } = await setup(t, { run: { artifacts: [{ kind: 'responses', outputData: {
-    type: 'scale', classification: { scaleRange: [1, 5] }, summary, responseCoverage: { status: 'partial' },
-    audiences: [{ audienceId: first.id, distribution: { 5: 2 } }],
-  } }] } });
-  await flow.evaluate();
-  assert.equal(flow.state.review, null);
-});
-
-test('a different saved rating scale cannot be confirmed', async t => {
-  const questions = designQuestions();
-  questions[0].response.scalePoints[4].label = 'Very poor';
-  const { flow, requests } = await setup(t, { draft: { plan: {
-    intent: { source: { kind: 'image', url: '/api/uploads/chat/owner/test.png' } },
-    modules: [{ method: { id: 'guided-research' }, questions }],
-  } } });
-  await flow.evaluate();
-  assert.equal(requests('confirm').length, 0);
-});
-
-for (const options of [{ confirmed: false }, { draft: { revision: 2 } }, { saved: { ...saved, nodeId: '4:3' } }, { run: { draftPlanId: 'other' } }]) {
-  test('reopening does not show stale results: ' + JSON.stringify(options), async t => {
-    const { flow, requests } = await setup(t, { saved, confirmed: true, ...options });
-    assert.equal(flow.state.review, null);
-    assert.equal(requests('confirm').length, 0);
-  });
-}
-for (const status of ['partial', 'cancelled', 'failed', 'plan_limited']) {
-  test(status + ' cannot be presented as complete findings', async t => {
-    const { flow, requests } = await setup(t, { status });
-    await flow.evaluate();
-    assert.ok(flow.state.error);
-    assert.equal(flow.state.review, null);
-    assert.equal(requests('figma-feedback').length, 0);
-  });
-}
+const answer = (count, change = {}, audience = {}) => {
+  const output = sampleResponse(first.id, count);
+  return { ...output, ...change, audiences: [{ ...output.audiences[0], ...audience }] };
+};
+for (const [name, output] of Object.entries({
+  'another Audience': answer(1, {}, { audienceId: second.id }),
+  'another scale': answer(1, { classification: { scaleRange: [1, 10] } }),
+  'a value outside the scale': answer(1, {}, { distribution: { 6: 2 } }),
+  'no counts': answer(1, {}, { distribution: {} }),
+  'fractional counts': answer(2, {}, { distribution: { 'Design A': 0.5 } }),
+  'other options': answer(2, { classification: { options: ['Blue', 'Green'] } }),
+  'an unknown choice': answer(2, {}, { distribution: { 'Design C': 3 } }),
+  'open answers': answer(1, { type: 'qualitative' }),
+  'nothing yet': null,
+})) test('no score is shown for ' + name, () => assert.equal(checkResult(output, first.id), null));

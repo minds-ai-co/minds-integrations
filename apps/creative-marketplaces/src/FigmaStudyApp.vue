@@ -52,7 +52,7 @@ const alert = ref<HTMLElement>()
 watch(() => state.error, error => {
   if (error) alert.value?.scrollIntoView({ block: 'nearest' })
 }, { flush: 'post' })
-const frames = computed(() => state.review?.frames ?? (state.review?.frame ? [state.review.frame] : state.frames))
+const frames = computed(() => state.review?.frames ?? state.frames)
 const comparing = computed(() => frames.value.length > 1)
 const option = (index: number) => String.fromCharCode(65 + index)
 const rating = computed(() => state.review?.rating)
@@ -96,7 +96,7 @@ onUnmounted(stop)
     <SectionLabel v-if="state.review?.previous" size="standard" as="h2" label="Previous review" />
     <div v-if="!state.review?.previous" class="flex gap-2" :class="{ 'guest-selection': guest && !state.review }">
       <div v-if="!frames.length" class="frame-preview flex w-full items-center justify-center rounded-control px-6 text-center text-content-secondary">
-        {{ flow.connect && !flow.localReview ? 'Select one frame in Figma to review.' : 'Select one to four frames in Figma.' }}
+        Select one to four frames in Figma.
       </div>
       <figure v-for="(frame, index) in frames" :key="frame.nodeId" class="flex min-w-0 flex-1 flex-col gap-2">
         <div class="frame-preview flex items-center justify-center overflow-hidden rounded-control"
@@ -162,8 +162,9 @@ onUnmounted(stop)
       <SectionLabel v-if="keptSample" size="standard" as="h2" label="Sample result" />
       <Identity v-if="!flow.localReview || state.busy || keptSample" :avatar="{ variant: 'audience' }" :name="state.review.audience.name"
         :subtitle="mindCount(state.review.audience.mindCount)" truncate />
-      <ShimmerStatus v-if="state.busy" :text="state.progress" active class="flex-1" />
-      <div v-else-if="rating || state.review.preferences || state.review.findings" class="flex flex-col gap-3" role="status">
+      <ShimmerStatus v-if="state.busy || state.review.pending" :text="state.review.pending ? 'Collecting comments…' : state.progress" active
+        :class="{ 'flex-1': !rating && !state.review.preferences }" />
+      <div v-if="rating || state.review.preferences || state.review.findings" class="flex flex-col gap-3" role="status">
         <div v-if="rating" class="flex flex-col gap-2">
           <div class="flex items-baseline gap-1">
             <strong class="text-page-title">{{ rating.average.toFixed(1) }}</strong>
@@ -174,7 +175,7 @@ onUnmounted(stop)
         </div>
         <div v-if="state.review.preferences" class="flex flex-col gap-field">
           <p>Which design do you prefer?</p>
-          <span v-if="flow.localReview && state.review.forecast" class="text-supporting text-content-secondary">Projected preferences</span>
+          <span v-if="state.review.forecast" class="text-supporting text-content-secondary">Projected preferences</span>
           <div v-for="(percent, index) in state.review.preferences" :key="index" class="flex min-w-0 flex-col gap-text">
             <PercentageSummary :label="option(index)" :value="percent" variant="caption" placement="spread" />
             <LiquidChartBar :share="percent / 100" />
@@ -206,12 +207,12 @@ onUnmounted(stop)
           <Button size="standard" variant="primary" :disabled="!frames.length || !state.audienceId || state.busy"
             @click="flow.evaluate">{{ comparing ? 'Compare designs' : 'Evaluate design' }}</Button>
           <p v-if="flow.localReview" class="text-supporting text-content-secondary text-center">Only selected frames are sent to Minds for evaluation. Results stay in this plugin.</p>
-          <p v-else-if="flow.connect" class="text-supporting text-content-secondary text-center">Shares this frame with Minds and uses your study allowance. Auto-recharge settings apply.</p>
+          <p v-else-if="flow.connect" class="text-supporting text-content-secondary text-center">Saves {{ comparing ? 'these designs' : 'this design' }} as a question in this file’s Study and uses your study allowance. Auto-recharge settings apply.</p>
         </div>
       </template>
       <template v-else>
         <Button id="connect" size="standard" variant="primary" :disabled="state.busy" @click="flow.connect">Connect Minds</Button>
-        <p class="text-supporting text-content-secondary text-center" role="status">{{ state.progress || 'Connect to review this frame with your audience.' }}</p>
+        <p class="text-supporting text-content-secondary text-center" role="status">{{ state.progress || 'Connect to test designs with your audience.' }}</p>
       </template>
     </template>
     <p v-if="state.error" ref="alert" role="alert" class="text-supporting">{{ state.error }}</p>

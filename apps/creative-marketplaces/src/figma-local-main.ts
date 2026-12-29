@@ -60,4 +60,4 @@ startPanel(async (type, text) => {
     return true;
   }
   throw new Error('Unsupported local review action.');
-}, false);
+});

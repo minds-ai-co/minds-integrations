@@ -292,11 +292,13 @@ export function createBridge({ publicUrl, figmaPreview, allowedOrigins, clientId
         json(res, 200, { data: { ...result.data, draftPlanId } }); return;
       }
       if (path === '/upload' && req.method === 'POST') {
-        if (req.headers['content-type'] !== 'image/png') throw fail(400, 'Export your selected artwork as PNG.');
+        const type = req.headers['content-type'];
+        const signature = { 'image/png': [137, 80, 78, 71, 13, 10, 26, 10], 'image/jpeg': [255, 216, 255] }[type];
+        if (!signature) throw fail(400, 'Export your selected artwork as PNG or JPEG.');
         const data = await bytes(req, 25 * 1024 * 1024);
-        if (!data.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10]))) throw fail(400, 'Selected artwork is not a PNG.');
+        if (!data.subarray(0, signature.length).equals(Buffer.from(signature))) throw fail(400, 'Selected artwork is not a readable image.');
         const name = decodeURIComponent(req.headers['x-creative-name'] || 'creative.png').replace(/[^\p{L}\p{N} ._-]/gu, '_').slice(0, 180) || 'creative.png';
-        json(res, 200, await importMaterial(headers, data, 'image/png', name)); return;
+        json(res, 200, await importMaterial(headers, data, type, name)); return;
       }
       if (path === '/preview' && req.method === 'GET') {
         const job = session.previews.get(url.searchParams.get('requestId'));
