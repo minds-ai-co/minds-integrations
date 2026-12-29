@@ -1,4 +1,14 @@
 export const MINDS_ORIGIN = 'https://getminds.ai';
+// Figma validates development hosts by name and rejects numeric loopback URLs.
+export const FIGMA_LOCAL_ORIGIN = 'http://localhost:38473';
+export const FIGMA_AUDIENCES_URL = 'https://staging.getminds.ai/?section=audiences';
+// Only the public picker labels travel with the plugin. The local bridge owns the profiles.
+export const FIGMA_GUEST_AUDIENCES = Object.freeze([
+  { id: 'gen-z', name: 'Gen Z Consumers', mindCount: 3 },
+  { id: 'shoppers', name: 'Online Shoppers', mindCount: 3 },
+  { id: 'professionals', name: 'Business Professionals', mindCount: 3 },
+  { id: 'designers', name: 'Product Designers', mindCount: 3 },
+].map(item => Object.freeze(item)));
 export const LOCALES = ['en', 'es', 'fr', 'de', 'zh', 'tr', 'ar', 'ja', 'ko'];
 
 /** Figma's opaque sandbox exposes getRandomValues, but not randomUUID. */
@@ -10,13 +20,43 @@ export function randomRequestId(crypto = globalThis.crypto) {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+// The one-click review uses the same fixed question in the adapter and the bridge.
+export const designQuestion = 'How would you rate your first impression of this design from 1 (very poor) to 5 (excellent)? Briefly explain your rating.';
+export const designRatings = Object.freeze([1, 2, 3, 4, 5]);
+export const designQuestions = () => [{ text: designQuestion, response: {
+  type: 'scale', scaleRange: [1, 5], scalePoints: designRatings.map(value => ({ value, label: String(value) })),
+} }];
+
+export function isDesignQuestion(question) {
+  const response = question?.response;
+  return question?.text === designQuestion && response?.type === 'scale'
+    && Array.isArray(response.scaleRange) && response.scaleRange.length === 2
+    && response.scaleRange[0] === 1 && response.scaleRange[1] === 5
+    && Array.isArray(response.scalePoints) && response.scalePoints.length === designRatings.length
+    && designRatings.every((value, i) => response.scalePoints[i]?.value === value && response.scalePoints[i].label === String(value))
+    && !response.unit && !response.scaleExceptions?.length && !question.askIf;
+}
+
 export function previewBody(input) {
+  if (input?.questions !== undefined) {
+    const source = cleanSource(input.source);
+    if (input.request !== undefined || !Array.isArray(input.questions) || input.questions.length !== 1
+      || !isDesignQuestion(input.questions[0])
+      || input.studyLocale !== 'en' || source.kind !== 'image' || source.mimeType !== 'image/png'
+      || !source.url.startsWith('/api/uploads/chat/')) {
+      throw new Error('Choose a Minds frame upload for the standard design review.');
+    }
+    return { questions: designQuestions(), studyLocale: 'en', source };
+  }
   if (!input || typeof input.request !== 'string' || !input.request.trim() || input.request.length > 20000) {
     throw new Error('Describe what you want to learn (up to 20,000 characters).');
   }
   const studyLocale = input.studyLocale || 'en';
   if (!LOCALES.includes(studyLocale)) throw new Error('Choose a supported Study language.');
-  const source = input.source;
+  return { request: input.request, studyLocale, source: cleanSource(input.source) };
+}
+
+function cleanSource(source) {
   if (!source || !['image', 'document', 'video', 'website', 'prompt'].includes(source.kind)) throw new Error('Select material to review.');
   if (typeof source.label !== 'string' || !source.label.trim() || source.label.length > 500) throw new Error('Name the selected material (up to 500 characters).');
   const clean = { kind: source.kind, label: source.label };
@@ -32,7 +72,7 @@ export function previewBody(input) {
     clean.url = source.url;
   }
   if (source.mimeType) clean.mimeType = source.mimeType;
-  return { request: input.request, studyLocale, source: clean };
+  return clean;
 }
 
 export function studyPath(studyId, suffix = '') {
@@ -47,19 +87,27 @@ export function reviewUrl(studyId, draftPlanId) {
 }
 
 /** Only findings from this completed run; never substitute a whole-Study summary. */
-export function formatRunFindings(run) {
+export function completedResponseOutputs(run) {
   if (run?.status !== 'completed' || !Array.isArray(run.artifacts)) return null;
   const answers = run.artifacts.filter(artifact => artifact.kind === 'responses');
-  if (!answers.length) return null;
-  const sections = answers.map(artifact => {
-    const output = artifact.outputData;
-    if (!output || artifact.error || artifact.responseCoverage) return null;
+  if (!answers.length || answers.some(artifact => !artifact.outputData || artifact.error || artifact.responseCoverage
+    || artifact.outputData.responseCoverage?.status === 'partial')) return null;
+  return answers.map(artifact => artifact.outputData);
+}
+
+export function runFindingSections(run) {
+  const sections = completedResponseOutputs(run)?.map(output => {
     const summary = typeof output.summary === 'string' ? output.summary.trim() : '';
-    const finding = typeof output.keyFinding === 'string' ? output.keyFinding.trim() : '';
-    if (!summary && !finding) return null;
-    return [output.formattedQuestion || output.title, finding, summary].filter(Boolean).join('\n\n');
+    const keyFinding = typeof output.keyFinding === 'string' ? output.keyFinding.trim() : '';
+    if (!summary && !keyFinding) return null;
+    return { question: output.formattedQuestion || output.title, keyFinding, summary };
   });
-  return sections.every(Boolean) ? sections.join('\n\n—\n\n') : null;
+  return sections?.every(Boolean) ? sections : null;
+}
+
+export function formatRunFindings(run) {
+  return runFindingSections(run)?.map(({ question, keyFinding, summary }) =>
+    [question, keyFinding, summary].filter(Boolean).join('\n\n')).join('\n\n—\n\n') ?? null;
 }
 
 // Only the gateway's short-lived session capability enters the adapter UI.

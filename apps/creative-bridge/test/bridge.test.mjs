@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { designQuestions } from '@minds/creative-review';
 import { createBridge } from '../src/bridge.js';
 
 async function setup(t, config = {}) {
@@ -119,6 +120,27 @@ test('uploads PNG bytes as owner-scoped material and previews with an idempotenc
   assert.ok(!env.upstreamCalls.some(call => call.url.endsWith('/execute') || call.url.endsWith('/confirm')));
   assert.equal((await env.call('/upload', { method: 'POST', headers: { ...headers, 'Content-Type': 'image/png' }, body: 'not png' })).status, 400);
 });
+test('the design review bridge forwards only the fixed five-point rating and a Minds-owned frame', async t => {
+  const env = await setup(t);
+  const { headers } = await authorize(env, 'null');
+  const source = { kind: 'image', label: 'Frame', url: '/api/uploads/chat/owner/frame.png', mimeType: 'image/png' };
+  const input = { studyId: 'study-1', questions: designQuestions(), studyLocale: 'en', source };
+  const send = body => env.call('/preview', { method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json', 'Idempotency-Key': 'review-1' }, body: JSON.stringify(body) });
+  for (const change of [{ questions: [] }, { questions: [...input.questions, ...input.questions] },
+    { questions: [{ ...input.questions[0], response: { ...input.questions[0].response, scaleRange: [0, 10] } }] },
+    { questions: [{ ...input.questions[0], response: { ...input.questions[0].response, scalePoints: [] } }] },
+    { request: 'Different question' }, { source: { ...source, url: 'https://other.example/upload.png' } }]) {
+    assert.equal((await send({ ...input, ...change })).status, 400);
+  }
+  assert.equal((await send({ ...input, run: true })).status, 202);
+  await env.call('/preview?studyId=study-1&requestId=review-1', { headers });
+  const previews = env.upstreamCalls.filter(call => call.url.endsWith('/research-plans/preview'));
+  assert.equal(previews.length, 1);
+  assert.deepEqual(JSON.parse(previews[0].options.body), { questions: designQuestions(), studyLocale: 'en', source });
+  assert.ok(!env.upstreamCalls.some(call => call.url.endsWith('/research-runs')));
+});
+
 test('expires sessions and bounds unauthenticated connection allocation', async t => {
   let time = 0; const env = await setup(t, { now: () => time, capacity: 1 });
   const session = await (await env.call('/sessions', { method: 'POST', headers: { Origin: 'https://app.example' } })).json();

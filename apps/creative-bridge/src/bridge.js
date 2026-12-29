@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { nativeStudyRoute } from './native-study.js';
 import { importCanvaPdf } from './canva-export.js';
-import { MINDS_ORIGIN, previewBody, studyPath } from '@minds/creative-review';
+import { FIGMA_AUDIENCES_URL, FIGMA_LOCAL_ORIGIN, MINDS_ORIGIN, previewBody, studyPath } from '@minds/creative-review';
+import { figmaAudiences } from './figma-audiences.js';
 
 const random = () => randomBytes(32).toString('base64url');
 const digest = value => createHash('sha256').update(value).digest('base64url');
@@ -22,8 +23,12 @@ async function bytes(req, max) {
 }
 
 /** Ephemeral OAuth gateway. Restart disconnects clients; there is no token file. */
-export function createBridge({ publicUrl, allowedOrigins, clientId, request = fetch, now = Date.now, capacity = 1000, previewConcurrency = 8, planPollMs = 1500, planDeadlineMs = 10 * 60 * 1000 }) {
+export function createBridge({ publicUrl, figmaPreview, allowedOrigins, clientId, request = fetch, now = Date.now, capacity = 1000, previewConcurrency = 8, planPollMs = 1500, planDeadlineMs = 10 * 60 * 1000 }) {
   const base = new URL(publicUrl);
+  // Only the separate local entry point supplies this adapter. A plugin
+  // request can never opt into it or change the issuer or granted scopes.
+  const issuer = figmaPreview ? 'https://staging.getminds.ai' : MINDS_ORIGIN;
+  if (figmaPreview && base.origin !== FIGMA_LOCAL_ORIGIN) throw new Error('Local preview requires the Figma development origin');
   if (base.search || base.hash || base.username || base.password || !(base.protocol === 'https:' || (base.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(base.hostname)))) throw new Error('Invalid public gateway URL');
   if (!Array.isArray(allowedOrigins) || !allowedOrigins.length || allowedOrigins.includes('*')) throw new Error('Configure exact adapter origins');
   const prefix = base.pathname.replace(/\/$/, '');
@@ -39,7 +44,7 @@ export function createBridge({ publicUrl, allowedOrigins, clientId, request = fe
     for (const map of [sessions, tickets, states, materials]) for (const [key, value] of map) if (value.expiresAt <= now()) map.delete(key);
   }
   async function upstreamResponse(path, options = {}) {
-    const response = await request(`${MINDS_ORIGIN}${path}`, { ...options, redirect: 'error', signal: AbortSignal.timeout(85000) });
+    const response = await request(`${issuer}${path}`, { ...options, redirect: 'error', signal: AbortSignal.timeout(85000) });
     if (!response.ok) {
       // Do not pass provider errors through: they can contain URLs/tokens/material.
       const messages = {
@@ -96,6 +101,7 @@ export function createBridge({ publicUrl, allowedOrigins, clientId, request = fe
   async function account(accessToken) {
     try {
       const me = await upstream('/api/v1/auth/me', { headers: { Authorization: `Bearer ${accessToken}` } });
+      if (figmaPreview) return UUID.test(me?.id) ? { key: digest(me.id) } : undefined;
       const email = typeof me?.email === 'string' ? me.email.slice(0, 320) : undefined;
       const name = typeof me?.name === 'string' ? me.name.slice(0, 200) : undefined;
       return email || name ? { ...(email ? { email } : {}), ...(name ? { name } : {}) } : undefined;
@@ -104,7 +110,7 @@ export function createBridge({ publicUrl, allowedOrigins, clientId, request = fe
   async function register() {
     if (registered) return registered;
     if (!registering) registering = upstream('/oauth/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
-      client_name: 'Minds Creative Review', redirect_uris: [callback], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none',
+      ...(figmaPreview ? { client_name: 'Minds for Figma (local)', scope: 'openid sparks:read' } : { client_name: 'Minds Creative Review' }), redirect_uris: [callback], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none',
     }) }).then(value => {
       if (!value.client_id) throw fail(503, 'Minds connection is unavailable.');
       registered = value.client_id; return registered;
@@ -142,7 +148,9 @@ export function createBridge({ publicUrl, allowedOrigins, clientId, request = fe
       if (prefix && !url.pathname.startsWith(`${prefix}/`)) throw fail(404, 'Not found.');
       const path = url.pathname.slice(prefix.length);
       const origin = req.headers.origin;
+      if (figmaPreview && (req.headers.host !== base.host || url.origin !== base.origin)) throw fail(403, 'Invalid local address.');
       if (origin) {
+        if (figmaPreview) res.setHeader('Access-Control-Allow-Private-Network', 'true');
         if (!allowedOrigins.includes(origin)) throw fail(403, 'This app origin is not enabled.');
         res.setHeader('Access-Control-Allow-Origin', origin);
         res.setHeader('Vary', 'Origin');
@@ -151,7 +159,7 @@ export function createBridge({ publicUrl, allowedOrigins, clientId, request = fe
       }
       if (req.method === 'OPTIONS') { res.writeHead(204).end(); return; }
       if (path === '/health' && req.method === 'GET') { json(res, 200, { status: 'ok' }); return; }
-      if (path.startsWith('/material/') && (req.method === 'GET' || req.method === 'HEAD')) {
+      if (!figmaPreview && path.startsWith('/material/') && (req.method === 'GET' || req.method === 'HEAD')) {
         const item = materials.get(digest(path.slice('/material/'.length)));
         if (!item) throw fail(404, 'Not found.');
         res.writeHead(200, { 'Content-Type': item.type, 'Content-Length': String(item.bytes.length) }).end(req.method === 'HEAD' ? undefined : item.bytes); return;
@@ -161,11 +169,13 @@ export function createBridge({ publicUrl, allowedOrigins, clientId, request = fe
         if (sessions.size >= capacity) throw fail(429, 'Too many connections. Try again later.');
         const data = await bytes(req, 1024);
         const input = data.length ? JSON.parse(data.toString('utf8')) : {};
-        if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key => key !== 'nativeStudy' && key !== 'switchAccount')
-          || (input.nativeStudy !== undefined && input.nativeStudy !== true) || (input.switchAccount !== undefined && input.switchAccount !== true)) throw fail(400, 'Invalid connection request.');
+        const flags = figmaPreview ? ['switchAccount', 'createAudience'] : ['nativeStudy', 'switchAccount'];
+        if (!input || typeof input !== 'object' || Array.isArray(input)
+          || Object.entries(input).some(([key, value]) => !flags.includes(key) || value !== true)) throw fail(400, 'Invalid connection request.');
         const capability = random(), ticket = random();
         const key = digest(capability);
-        sessions.set(key, { expiresAt: now() + expiry, origin, nativeStudy: input.nativeStudy === true, switchAccount: input.switchAccount === true, previews: new Map() });
+        sessions.set(key, { expiresAt: now() + expiry, origin, nativeStudy: input.nativeStudy === true, switchAccount: input.switchAccount === true,
+          createAudience: input.createAudience === true, previews: new Map() });
         tickets.set(digest(ticket), { key, expiresAt: now() + 600000 });
         json(res, 201, { session: capability, connectUrl: `${publicUrl.replace(/\/$/, '')}/connect?ticket=${ticket}` }); return;
       }
@@ -178,10 +188,10 @@ export function createBridge({ publicUrl, allowedOrigins, clientId, request = fe
         states.set(digest(state), { key: ticket.key, verifier, cookie: digest(cookie), expiresAt: now() + 600000 });
         res.setHeader('Set-Cookie', `${cookieName}=${cookie}; ${cookieFlags}`);
         const params = new URLSearchParams({ response_type: 'code', client_id: id, redirect_uri: callback,
-          scope: sessions.get(ticket.key).nativeStudy ? 'openid email profile sparks:read flows:read flows:write' : 'openid email profile flows:read flows:write', state, code_challenge: digest(verifier), code_challenge_method: 'S256', resource: `${MINDS_ORIGIN}/mcp`,
+          scope: figmaPreview ? 'openid sparks:read' : sessions.get(ticket.key).nativeStudy ? 'openid email profile sparks:read flows:read flows:write' : 'openid email profile flows:read flows:write', state, code_challenge: digest(verifier), code_challenge_method: 'S256', resource: `${issuer}/mcp`,
           // After Disconnect the person chooses the account again instead of reusing the browser's session.
           ...(sessions.get(ticket.key).switchAccount ? { prompt: 'login' } : {}) });
-        res.writeHead(302, { Location: `${MINDS_ORIGIN}/oauth/authorize?${params}` }).end(); return;
+        res.writeHead(302, { Location: `${issuer}/oauth/authorize?${params}` }).end(); return;
       }
       if (path === '/callback' && req.method === 'GET') {
         const stateKey = digest(url.searchParams.get('state') || '');
@@ -189,22 +199,60 @@ export function createBridge({ publicUrl, allowedOrigins, clientId, request = fe
         const cookie = req.headers.cookie?.split(';').map(value => value.trim()).find(value => value.startsWith(`${cookieName}=`))?.slice(cookieName.length + 1) || '';
         if (!state || state.cookie !== digest(cookie)) throw fail(400, 'Invalid or expired authorization.');
         states.delete(stateKey);
-        if (url.searchParams.has('error') || !url.searchParams.get('code')) throw fail(400, 'Minds connection was not approved.');
         const session = sessions.get(state.key);
         if (!session) throw fail(400, 'Connection expired.');
+        if (url.searchParams.has('error') || !url.searchParams.get('code')) {
+          if (figmaPreview) {
+            session.denied = true;
+            res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Connection canceled. Return to Figma.');
+            return;
+          }
+          throw fail(400, 'Minds connection was not approved.');
+        }
         const token = await exchange({ grant_type: 'authorization_code', code: url.searchParams.get('code'), client_id: registered,
-          redirect_uri: callback, code_verifier: state.verifier, resource: `${MINDS_ORIGIN}/mcp` });
+          redirect_uri: callback, code_verifier: state.verifier, resource: `${issuer}/mcp` }).catch(error => {
+          if (figmaPreview) sessions.delete(state.key);
+          throw error;
+        });
         // Disconnect during exchange must not resurrect a removed session.
         if (!sessions.has(state.key)) throw fail(400, 'Connection was disconnected.');
-        Object.assign(session, token, { account: await account(token.accessToken) });
+        const [identity, firstPage] = await Promise.all([
+          account(token.accessToken),
+          figmaPreview ? figmaAudiences(upstream, { Authorization: 'Bearer ' + token.accessToken }).catch(() => undefined) : undefined,
+        ]);
+        if (!sessions.has(state.key)) throw fail(400, 'Connection was disconnected.');
+        if (figmaPreview && !identity) {
+          sessions.delete(state.key);
+          throw fail(401, 'Sign in to Minds on staging again.');
+        }
+        Object.assign(session, token, { account: identity, firstPage });
         res.setHeader('Set-Cookie', `${cookieName}=; ${cookieFlags.replace('Max-Age=600', 'Max-Age=0')}`);
-        res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Minds connected. Return to your creative app and select Refresh Studies.'); return;
+        // Continue in the same browser tab. No frame or OAuth data in the link.
+        if (figmaPreview && (session.createAudience || (firstPage && !firstPage.audiences.length))) {
+          res.writeHead(303, { Location: FIGMA_AUDIENCES_URL }).end(); return;
+        }
+        res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }).end(figmaPreview ? 'Minds connected. Return to Figma.' : 'Minds connected. Return to your creative app and select Refresh Studies.'); return;
+      }
+      // Only the private Figma launcher offers a sample. It has no webapp
+      // client, session, or access to the caller's account.
+      if (figmaPreview && path === '/sample-review' && req.method === 'POST') {
+        if (!origin || req.headers.authorization || req.headers['content-type']?.split(';')[0] !== 'application/json') {
+          throw fail(403, 'Use the local Figma sample.');
+        }
+        json(res, 200, await figmaPreview({ path, req, bytes }));
+        return;
       }
       const raw = req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
       const key = digest(raw || ''); const session = sessions.get(key);
       if (!session) throw fail(401, 'Reconnect your Minds account.');
       if (origin !== session.origin) throw fail(403, 'Connection belongs to another app origin.');
-      if (path === '/session' && req.method === 'GET') { json(res, 200, { connected: !!session.accessToken, ...(session.accessToken && session.account ? { account: session.account } : {}) }); return; }
+      if (path === '/session' && req.method === 'GET') {
+        if (session.denied) throw fail(403, 'Connection canceled. You can keep using the preset audiences.');
+        json(res, 200, { connected: !!session.accessToken, ...(session.accessToken && session.account ? { account: session.account } : {}),
+          ...(session.firstPage && { firstPage: session.firstPage }) });
+        delete session.firstPage;
+        return;
+      }
       if (path === '/session' && req.method === 'DELETE') {
         sessions.delete(key);
         for (const map of [tickets, states]) for (const [entryKey, value] of map) if (value.key === key) map.delete(entryKey);
@@ -212,6 +260,10 @@ export function createBridge({ publicUrl, allowedOrigins, clientId, request = fe
         json(res, 200, { connected: false }); return;
       }
       const headers = { Authorization: `Bearer ${await access(session)}` };
+      if (figmaPreview) {
+        json(res, 200, await figmaPreview({ path, req, url, headers, bytes, upstream }));
+        return;
+      }
       const native = await nativeStudyRoute({ path, req, url, headers, bytes, upstream });
       if (native) { json(res, 200, native.value); return; }
       if (path === '/studies' && req.method === 'GET') {

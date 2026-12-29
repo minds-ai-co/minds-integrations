@@ -1,66 +1,50 @@
 import { mindsExternalLink } from './figma-host.js';
+import { selectedFrame, startPanel } from './figma-selection';
 
-figma.showUI(__html__, { width: 380, height: 680, themeColors: true });
-interface SavedFigmaStudy {
-  studyId: string; draftPlanId: string; revision: number; question: string; audienceIds: string[];
-  material: { frameUrl: string; nodeId: string; label: string };
+interface Review {
+  studyId: string; draftPlanId: string; revision: number; audienceId: string; nodeId: string;
 }
-const uuid = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
-function isSavedStudy(value: unknown): value is SavedFigmaStudy {
+const uuid = (value: unknown) => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+function isReview(value: unknown): value is Review {
   if (!value || typeof value !== 'object') return false;
-  const state = value as Record<string, unknown>;
-  if (Object.keys(state).some(key => !['studyId', 'draftPlanId', 'revision', 'question', 'audienceIds', 'material'].includes(key))
-    || !uuid(state.studyId) || !uuid(state.draftPlanId) || !Number.isSafeInteger(state.revision) || Number(state.revision) < 1
-    || typeof state.question !== 'string' || state.question.length > 20000
-    || !Array.isArray(state.audienceIds) || !state.audienceIds.length || state.audienceIds.length > 100 || !state.audienceIds.every(uuid)
-    || !state.material || typeof state.material !== 'object') return false;
-  const material = state.material as Record<string, unknown>;
-  return Object.keys(material).every(key => ['frameUrl', 'nodeId', 'label'].includes(key))
-    && typeof material.frameUrl === 'string' && material.frameUrl.length <= 2000
-    && /^https:\/\/www\.figma\.com\/(design|file)\/[A-Za-z0-9]+(?:\/[^?#\s]*)?\?node-id=[0-9]+-[0-9]+$/.test(material.frameUrl)
-    && typeof material.nodeId === 'string' && /^[0-9]+:[0-9]+$/.test(material.nodeId)
-    && typeof material.label === 'string' && material.label.length <= 500;
+  const item = value as Record<string, unknown>;
+  return Object.keys(item).length === 5 && uuid(item.studyId) && uuid(item.draftPlanId)
+    && uuid(item.audienceId) && Number.isSafeInteger(item.revision) && Number(item.revision) > 0
+    && typeof item.nodeId === 'string' && /^[0-9]+:[0-9]+$/.test(item.nodeId);
 }
-const resumePointer = 'minds-study-resume';
-figma.ui.onmessage = async (message: { type: string; requestId: string; text?: string }) => {
-  if (!message || !['export', 'import-findings', 'open', 'get-state', 'save-state', 'clear-state'].includes(message.type)) return;
-  try {
-    if (message.type === 'get-state') {
-      const key = figma.root.getPluginData(resumePointer);
-      const state: unknown = key ? await figma.clientStorage.getAsync(key) : null;
-      figma.ui.postMessage({ requestId: message.requestId, result: isSavedStudy(state) ? state : null });
-    } else if (message.type === 'save-state') {
-      if (!message.text || message.text.length > 32768) throw new Error('Invalid saved research state.');
-      const state: unknown = JSON.parse(message.text);
-      if (!isSavedStudy(state)) throw new Error('Invalid saved research state.');
-      // The file holds only a lookup identifier; OAuth/session credentials and uploads are never persisted.
-      const key = `minds-study:${state.studyId}`;
-      figma.root.setPluginData(resumePointer, '');
-      await figma.clientStorage.setAsync(key, state);
-      figma.root.setPluginData(resumePointer, key);
-      figma.ui.postMessage({ requestId: message.requestId, result: true });
-    } else if (message.type === 'clear-state') {
-      // Copies may share a pointer. Clearing this file must not remove another file's private resume record.
-      figma.root.setPluginData(resumePointer, '');
-      figma.ui.postMessage({ requestId: message.requestId, result: true });
-    } else if (message.type === 'export') {
-      const selection = figma.currentPage.selection;
-      if (selection.length !== 1) throw new Error('Select one frame or artwork to review.');
-      const node = selection[0];
-      const bytes = await node.exportAsync({ format: 'PNG', constraint: { type: 'SCALE', value: 1 } });
-      if (bytes.length > 25 * 1024 * 1024) throw new Error('Selected artwork is too large. Export a smaller frame.');
-      figma.ui.postMessage({ requestId: message.requestId, result: { bytes, label: node.name, nodeId: node.id, nodeType: node.type } });
-    } else if (message.type === 'import-findings') {
-      if (!message.text || message.text.length > 100000) throw new Error('Findings are empty or too large.');
-      await figma.loadFontAsync({ family: 'Inter', style: 'Regular' });
-      const text = figma.createText(); text.fontName = { family: 'Inter', style: 'Regular' };
-      text.characters = message.text; text.name = 'Minds research findings'; text.resize(600, text.height);
-      text.x = figma.viewport.center.x; text.y = figma.viewport.center.y;
-      figma.currentPage.appendChild(text); figma.currentPage.selection = [text]; figma.viewport.scrollAndZoomIntoView([text]);
-      figma.ui.postMessage({ requestId: message.requestId, result: true });
-    } else {
-      figma.openExternal(mindsExternalLink(message.text));
-      figma.ui.postMessage({ requestId: message.requestId, result: true });
-    }
-  } catch (error) { figma.ui.postMessage({ requestId: message.requestId, error: error instanceof Error ? error.message : 'Selection could not be exported.' }); }
-};
+
+const audienceKey = 'minds-last-audience';
+const reviewKey = 'minds-frame-review';
+
+async function handle(type: string, text?: string) {
+  if (type === 'open') {
+    figma.openExternal(mindsExternalLink(text));
+    return true;
+  }
+  if (type === 'audience') return figma.clientStorage.getAsync(audienceKey);
+  if (type === 'forget') return figma.clientStorage.deleteAsync(audienceKey);
+  if (type === 'save-state') {
+    const saved: unknown = JSON.parse(text || 'null');
+    if (!isReview(saved)) throw new Error('Invalid review.');
+    const node = await figma.getNodeByIdAsync(saved.nodeId);
+    if (node?.type !== 'FRAME') throw new Error('The frame was removed.');
+    // Only the lookup key goes into the file. No credentials, frame bytes or findings.
+    await figma.clientStorage.setAsync('review:' + saved.studyId, saved);
+    await figma.clientStorage.setAsync(audienceKey, saved.audienceId);
+    node.setPluginData(reviewKey, saved.studyId);
+    return true;
+  }
+  const node = selectedFrame();
+  if (type === 'get-state') {
+    const key = node?.getPluginData(reviewKey);
+    const saved: unknown = uuid(key) ? await figma.clientStorage.getAsync('review:' + key) : null;
+    return isReview(saved) && saved.nodeId === node?.id && saved.studyId === key ? saved : null;
+  }
+  if (type !== 'export' || !node || node.id !== text) throw new Error('Select one frame in Figma.');
+  const bytes = await node.exportAsync({ format: 'PNG', constraint: { type: 'SCALE', value: 1 } });
+  if (selectedFrame()?.id !== node.id) throw new Error('The selection changed. Review the new frame.');
+  if (bytes.length > 25 * 1024 * 1024) throw new Error('Selected artwork is too large. Export a smaller frame.');
+  return { bytes, label: node.name, nodeId: node.id, nodeType: node.type };
+}
+
+startPanel(handle);

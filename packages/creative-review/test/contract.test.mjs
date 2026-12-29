@@ -24,7 +24,7 @@ test('exports only the selected source and never a run instruction', () => {
 test('review links preserve the exact draft identity and findings require complete matching evidence', () => {
   assert.equal(reviewUrl('study/a', 'draft&b'), 'https://getminds.ai/?studyId=study%2Fa&draftPlanId=draft%26b');
   const artifacts = [{ kind: 'responses', outputData: { title: 'Clarity', keyFinding: 'Clear headline', summary: 'The message was understood.' } }];
-  assert.match(formatRunFindings({ status: 'completed', artifacts }), /The message was understood/);
+  assert.equal(formatRunFindings({ status: 'completed', artifacts }), 'Clarity\n\nClear headline\n\nThe message was understood.');
   for (const status of ['queued', 'running', 'partial', 'failed', 'cancelled', 'plan_limited']) assert.equal(formatRunFindings({ status, artifacts }), null);
   assert.equal(formatRunFindings({ status: 'completed', artifacts: [{ kind: 'responses', outputData: { title: 'No summary yet' } }] }), null);
   assert.equal(formatRunFindings({ status: 'completed', artifacts: [{ ...artifacts[0], responseCoverage: { missing: 2 } }] }), null);

@@ -5,9 +5,11 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
+    "local:figma": "node scripts/package-figma-preview.mjs --local",
+    "preview:figma": "node scripts/package-figma-preview.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "npm run build && node --test test/*.test.mjs",
-    "test:browser": "npm run build && node browser/figma-study.mjs && node browser/express-review.mjs"
+    "test:browser": "npm run build && node browser/figma-study.mjs && npm run preview:figma && node browser/figma-preview-check.mjs && node browser/express-review.mjs"
   },
   "dependencies": {
     "@adobe/genstudio-extensibility-sdk": "4.8.0",
@@ -18,15 +20,16 @@
     "@canva/platform": "2.2.3",
     "@formatjs/intl": "3.1.8",
     "@iconify/vue": "5.0.0",
-    "@minds-ai-co/locales": "1.0.0-staging.126",
-    "@minds-ai-co/ui": "1.0.0-staging.140",
+    "@minds-ai-co/locales": "1.0.0-staging.214",
+    "@minds-ai-co/ui": "1.0.0-staging.260",
     "@minds/creative-review": "0.1.0",
     "@vueuse/core": "14.4.0",
     "intl-messageformat": "10.7.18",
+    "ohash": "2.0.12",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-intl": "7.1.14",
-    "reka-ui": "2.9.5",
+    "reka-ui": "2.10.4",
     "vue": "3.5.41",
     "vue-i18n": "10.0.8"
   },

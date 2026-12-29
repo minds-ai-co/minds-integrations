@@ -2,6 +2,48 @@
 
 Owner: Minds developer account. Updated implementation and native acceptance record: 2026-10-01. Source of truth for provider status: [LAUNCH.md](LAUNCH.md). Local desktop handoff: [FIGMA-DESKTOP.md](FIGMA-DESKTOP.md).
 
+## Figma development package with Mosaic staging
+
+Run `npm run local:figma --workspace minds-creative-marketplaces` with Node 22 and zip. Set `FIGMA_UI_ROOT` to the redesign checkout's `packages/ui` directory to use its components. Only `apps/creative-marketplaces/dist/Minds.zip` contains the isolated review entry point. It uses the registered Minds ID. The regular Study bundle and the offline walkthrough below have separate entry points.
+
+Unzip the development package on the Mac. Run `Minds-start.command` and leave that terminal open. The launcher requires a configured SSH connection to the development Tower and the matching integrations worktree on it. The Tower needs the creative bridge workspace dependencies and an authenticated GitHub CLI with read access to the webapp's staging environment variables. The starter reads the approved Mosaic deployment at launch and checks every response against it. It never falls back to production. The launcher forwards loopback port 38473 to a private socket. Stop it with Ctrl+C.
+
+In Figma Desktop import the extracted manifest as a development plugin. Open **Plugins → Development → Minds**. Allow local network access if prompted. The regular Minds entry can still launch the published Study experience.
+
+Guests can choose **Gen Z Consumers** (default), **Online Shoppers**, **Business Professionals** or **Product Designers**. Each preset has three fixed fictional profiles with portraits from the public webapp examples. These small groups illustrate different perspectives and do not represent a population. Select one to four frames and choose **Evaluate design** or **Compare designs**. The guest route accepts only a preset ID and the selected PNGs, uses the same inference limits as the signed-in flow and has no account lookup. Guest results last only in the open panel. Leave the local tunnel running only during testing.
+
+The Audience picker also works on a result. Changing the Audience clears the old result and keeps the selected frames. Only another explicit evaluation sends images. **Create your own audience** in the guest picker opens the browser sign-in or registration flow and continues to the Audiences workspace even for accounts with existing Audiences. Restart the launcher when updating the package so it recognizes the preset IDs.
+
+**Sign in** at the top or **Test with your own audience** below the complete guest result opens the browser. Choose **Sign In** or **Register** on staging. OAuth requests identity and read access to Minds and Audiences. Canceling keeps the guest result for the current selection. Signing in never sends the selection for a new review. The in-memory connection ends on plugin close, disconnect, bridge shutdown or expiry.
+
+If the account has no personal or team Audiences, the same browser tab continues to the Audiences workspace. Create the first Audience there with the account’s existing permissions. While no Audience is ready, the plugin checks on focus and every ten seconds. **Open Audiences in Minds** reopens the workspace and **Check again** refreshes immediately. When a supported Audience is ready the plugin shows the selector and waits for another explicit click. To test, open a guest result, connect a new account, create an Audience and return to the same selection. For an existing account, verify that the picker skips public-only results and disables unfinished Audiences.
+
+A single Mosaic request includes selected PNGs, Audience context and available respondent profiles. The complete three-person sample shows the average or preference shares of those exact answers. If sample replies are incomplete, or a signed-in Audience is used, the aggregate is a labeled forecast with compatible replies shown separately. No Study, upload record, Figma comment or canvas metadata is created. This development service calls staging inference directly and does not implement production usage accounting. Keep it private.
+
+For signed-in reviews, the plugin remembers the latest result locally for up to 24 hours. Restore requires a new authenticated session with matching account, Audience revision, ordered node IDs and preview digests. Disconnect clears that cached result. Frame exports and OAuth credentials are excluded from this cache.
+
+After packaging, run `node browser/figma-local-check.mjs` from the marketplace workspace to exercise the compiled host and panel with simulated sign-in, Audience data, responses and editor events. The optional `--mosaic` check sends synthetic guest frames and the three sample profiles to the actual paired inference service. Both checks use port 38473. A native Mac sign-in and the SSH tunnel need a separate desktop check.
+
+## Figma one-click Study candidate and offline walkthrough
+
+The Figma panel shows the selected frame, its name and one Audience. **Evaluate design** authorizes uploading that frame and asking for a first-impression rating from 1 (very poor) to 5 (excellent) with a brief explanation. This uses one fixed question under the existing plan and recharge settings. The panel checks the saved image, question, rating scale, method, Audience and readiness before confirming the exact revision. This path does not request comment access, publish comments or insert layers.
+
+The result shows the number of Minds under the Audience name. The score out of five uses the completed run's rating counts for that Audience. A horizontal bar fills in proportion to the displayed score. A short paragraph below it shows the summary or, when absent, the key finding. The panel labels forecasts as projected and keeps older text-only findings readable without assigning them a score.
+
+The matching creative bridge must support the fixed `questions` payload in `@minds/creative-review` before using this plugin with real accounts. The regular bundle connects to the configured gateway. For offline verification, the Chromium test runs both compiled Figma scripts with a simulated editor and API.
+
+For a local walkthrough in Figma Desktop, run `npm run preview:figma --workspace minds-creative-marketplaces` with the `zip` command installed. Extract `apps/creative-marketplaces/dist/offline/Minds.zip`. For an existing local preview, replace `manifest.json`, `code.js` and `ui.html` in its existing folder and reopen the plugin. For a first installation, import `Minds/manifest.json` through Plugins → Development → Import plugin from manifest.
+
+Run **Minds** from Development. Select one frame for **Evaluate design** or two to four frames for **Compare designs**. Only the frame previews come from the file. The offline preview uses sample Audiences, ratings, preferences and replies. Its bundled portraits match the webapp’s public examples in `public/images/sparks/audience-creation-personas-v1`. The connected flow still accepts a single frame.
+
+Keep the preview local. It uses the registered Minds plugin ID from `apps/figma/manifest.json` and has no account connection or network access.
+
+```sh
+npm run test:browser --workspace minds-creative-marketplaces
+```
+
+By default the build uses the locked UI release. To preview unpublished variants, set `FIGMA_UI_ROOT` to an absolute path to the UI checkout's `packages/ui` directory for that command. Only the Figma build uses this override. Import `apps/creative-marketplaces/dist/figma/manifest.json` in Figma Desktop for native QA. A browser pass does not verify native OAuth or live execution.
+
 ## Complete-workflow implementation (release in progress)
 
 The current branch adds the missing saved-draft review and completed-run return. The paired [webapp PR #8006](https://github.com/minds-ai-co/webapp/pull/8006) loads the exact creator-owned draft, shows material, Audience, questions and allowance, accepts revision-safe refinements, requires explicit confirmation and follows the durable run. Its detailed [customer workflow](https://github.com/minds-ai-co/webapp/blob/feature/7998-creative-complete-workflow/docs/integrations/creative-customer-workflow.md) includes failure recovery and capture requirements.
@@ -36,8 +78,9 @@ Existing Minds Figma connected-account OAuth is a different integration from the
 | `apps/creative-marketplaces/src/panel.js` | Shared panel state, explicit selection and consent, draft and findings UI |
 | `apps/creative-marketplaces/src/messages.js` | Stable message descriptors for the shared panel |
 | `apps/creative-marketplaces/src/canva.ts` | Canva export, navigation, internationalization and text insertion |
-| `apps/creative-marketplaces/src/figma-main.ts` | Figma selection/export, validated external links and text insertion |
+| `apps/creative-marketplaces/src/figma-main.ts` | Frame selection, local preview, PNG export and per-frame resume pointer |
 | `apps/creative-marketplaces/src/figma-ui.js` | Figma UI-to-main request bridge |
+| `apps/creative-marketplaces/src/FigmaStudyApp.vue` and `src/figma-study.js` | One-click panel and private study execution |
 | `apps/creative-marketplaces/src/express.js` | Express exportAllowed and current-page PNG rendition |
 | `apps/creative-marketplaces/src/genstudio.ts` | Host registration/attachment and explicit email-experience copy choice |
 | `apps/creative-bridge/src/bridge.js` | PKCE, session ownership, refresh, authenticated upstream operations |
